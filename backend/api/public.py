@@ -6,7 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from db.sessions import get_db
-from db.models.sqlalchemy_models import Booking, CelebrationType, Packages
+from db.models.sqlalchemy_models import Booking, CelebrationType, Customer, Packages
 from services.booking_status_service import INACTIVE_STATUSES
 from services.public_booking_service import get_public_booking
 
@@ -26,6 +26,12 @@ def view_public_booking(token: str, body: PublicBookingAccess, db: Session = Dep
     return get_public_booking(token, body.password, db)
 
 
+def _phone_last4(phone):
+    """Only the last 4 digits of a phone number go out publicly."""
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    return digits[-4:] if len(digits) >= 4 else None
+
+
 def _slot_sort_key(time_slot):
     for fmt in ("%I:%M %p", "%H:%M"):
         try:
@@ -38,8 +44,8 @@ def _slot_sort_key(time_slot):
 @public_router.get(
     "/availability",
     description=(
-        "Active bookings on an event date (YYYY-MM-DD). No login required, so only "
-        "schedule details are returned: no customer names, contacts or payments."
+        "Active bookings on an event date (YYYY-MM-DD). No login required: returns the "
+        "schedule, celebrant name and only the last 4 digits of the phone number. No payments."
     ),
 )
 def booking_availability(
@@ -51,7 +57,8 @@ def booking_availability(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid date. Use YYYY-MM-DD.")
     rows = (
-        db.query(Booking, Packages.package_name, CelebrationType.celebration_name)
+        db.query(Booking, Packages.package_name, CelebrationType.celebration_name, Customer.name, Customer.phone_number)
+        .outerjoin(Customer, Booking.customer_id == Customer.customer_id)
         .outerjoin(Packages, Booking.package_id == Packages.package_id)
         .outerjoin(CelebrationType, Booking.celebration_id == CelebrationType.celebration_id)
         .filter(
@@ -63,13 +70,16 @@ def booking_availability(
     bookings = sorted(
         (
             {
+                "booking_id": b.booking_id,
                 "time_slot": b.event_time,
                 "duration": b.duration,
                 "package_name": package_name,
                 "celebration_name": celebration_name,
                 "status": b.status,
+                "celebrant_name": b.celebrant_name or customer_name,
+                "phone_last4": _phone_last4(phone),
             }
-            for b, package_name, celebration_name in rows
+            for b, package_name, celebration_name, customer_name, phone in rows
         ),
         key=lambda x: _slot_sort_key(x["time_slot"]),
     )

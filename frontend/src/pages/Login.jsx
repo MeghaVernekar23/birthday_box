@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import "../css/Login.css";
 import PartyLogo from "../components/PartyLogo";
 import { apiRequest } from "../utils/APIrequest";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { BASE_URL } from "../services/utils";
 
 function Login() {
@@ -10,6 +10,10 @@ function Login() {
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  // Where to go after signing in, e.g. back to /availability. Only same-site paths.
+  const next = searchParams.get("next");
+  const redirectTo = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -40,7 +44,7 @@ function Login() {
       localStorage.setItem("current_user", JSON.stringify(user_email));
       localStorage.setItem("access_token", data.access_token);
       localStorage.setItem("role", data.role);
-      navigate("/dashboard");
+      navigate(redirectTo, { replace: true });
     } catch (error) {
       setErrorMessage(
         error.message || "Something went wrong. Please try again."

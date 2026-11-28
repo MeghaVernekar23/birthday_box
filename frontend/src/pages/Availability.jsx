@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import logo from "../images/logo_mark.png";
@@ -23,18 +23,37 @@ function endTime(slot, duration) {
   return `${eh % 12 || 12}:${String(em).padStart(2, "0")} ${eh >= 12 ? "PM" : "AM"}`;
 }
 
+// "2026-11-20" -> local Date (new Date("2026-11-20") would be UTC midnight)
+function fromISODate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 const STATUS_LABEL = { confirmed: "Confirmed", pending: "Pending" };
 
 // Public page (/availability): pick a date, see that day's bookings as cards.
-// The API returns schedule details only, never customer names, contacts or payments.
+// The public API returns the schedule, celebrant name and the phone's last 4 digits.
+// The full phone number comes from a login-only endpoint and is shown just to
+// signed-in staff; everyone else gets a "View booking details" link via login.
 export default function Availability() {
   const navigate = useNavigate();
-  const [date, setDate] = useState(new Date());
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [date, setDateState] = useState(() => fromISODate(searchParams.get("date")) || new Date());
+  const [token, setToken] = useState(() => localStorage.getItem("access_token"));
+  const [contacts, setContacts] = useState({});
+
+  // keep ?date= in the URL so login can bring staff back to the same day
+  const setDate = (d) => {
+    setDateState(d);
+    if (d) setSearchParams({ date: toISODate(d) }, { replace: true });
+  };
   const [bookings, setBookings] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   // "YYYY-MM-DD" -> number of bookings, for the month shown in the calendar
-  const [month, setMonth] = useState(new Date());
+  const [month, setMonth] = useState(date);
   const [busyDays, setBusyDays] = useState({});
 
   const monthKey = toISODate(month).slice(0, 7);
@@ -59,6 +78,31 @@ export default function Availability() {
       .finally(() => !cancelled && setLoading(false));
     return () => { cancelled = true; };
   }, [date]);
+
+  // Signed-in staff: fetch name + phone for this day's bookings.
+  const dayKey = date ? toISODate(date) : "";
+  useEffect(() => {
+    if (!token || !dayKey) { setContacts({}); return; }
+    let cancelled = false;
+    fetch(`${BASE_URL}/bookings/contacts-by-event-date?date=${dayKey}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => {
+        if (r.status === 401) {
+          // expired session: fall back to the public view with login links
+          ["access_token", "current_user", "role"].forEach((k) => localStorage.removeItem(k));
+          if (!cancelled) setToken(null);
+          return {};
+        }
+        return r.ok ? r.json() : {};
+      })
+      .then((data) => !cancelled && setContacts(data || {}))
+      .catch(() => !cancelled && setContacts({}));
+    return () => { cancelled = true; };
+  }, [token, dayKey]);
+
+  const goLogin = () =>
+    navigate(`/login?next=${encodeURIComponent(`/availability?date=${dayKey}`)}`);
 
   const label = date?.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const count = bookings?.length ?? 0;
@@ -134,6 +178,29 @@ export default function Availability() {
                           {b.celebration_name && <span>🎈 {b.celebration_name}</span>}
                           {b.duration && <span>⏱ {b.duration}</span>}
                         </div>
+                        {(() => {
+                          const c = token ? contacts[b.booking_id] : null;
+                          const name = c?.name || b.celebrant_name;
+                          return (
+                            <div className="av-contact">
+                              {name && (
+                                <span className="av-name" title={name}>👤 {name}</span>
+                              )}
+                              {c?.phone_number ? (
+                                <a className="av-phone" href={`tel:${c.phone_number}`}>📞 {c.phone_number}</a>
+                              ) : b.phone_last4 ? (
+                                <span className="av-phone av-phone--masked" aria-label={`Phone ending in ${b.phone_last4}`}>
+                                  📞 •••• {b.phone_last4}
+                                </span>
+                              ) : null}
+                              {!token && (
+                                <button type="button" className="av-login-link" onClick={goLogin}>
+                                  🔒 View booking details
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </li>
                   );

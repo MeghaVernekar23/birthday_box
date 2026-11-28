@@ -141,6 +141,33 @@ def get_bookings_details_by_date(
     
 
 @bookings_router.get(
+    "/contacts-by-event-date",
+    dependencies=[Depends(get_current_user)],
+    description="Celebrant name and phone number for each booking on an event date (YYYY-MM-DD), keyed by booking ID. Login required.",
+)
+def get_contacts_by_event_date(
+    date: str = Query(..., description="Event date, YYYY-MM-DD"),
+    db: Session = Depends(get_db),
+) -> dict:
+    from datetime import datetime
+    from db.models.sqlalchemy_models import Customer
+    try:
+        target = datetime.strptime(date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date. Use YYYY-MM-DD.")
+    rows = (
+        db.query(Booking.booking_id, Booking.celebrant_name, Customer.name, Customer.phone_number)
+        .outerjoin(Customer, Booking.customer_id == Customer.customer_id)
+        .filter(Booking.event_date == target)
+        .all()
+    )
+    return {
+        str(booking_id): {"name": celebrant or customer_name, "phone_number": phone}
+        for booking_id, celebrant, customer_name, phone in rows
+    }
+
+
+@bookings_router.get(
     "/next-booking",
     response_model=BookingDetails,
     dependencies=[Depends(get_current_user)],
