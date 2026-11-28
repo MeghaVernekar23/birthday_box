@@ -98,6 +98,14 @@ function Login() {
               </a>
             </div>
           </form>
+
+          <button
+            type="button"
+            className="btn-availability"
+            onClick={() => navigate("/availability")}
+          >
+            Check Availability
+          </button>
         </div>
 
         {/* Logo panel */}

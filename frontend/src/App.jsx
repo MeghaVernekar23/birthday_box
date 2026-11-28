@@ -13,6 +13,7 @@ import UpcomingBookings from "./pages/UpcomingBookings";
 import OlderBookings from "./pages/OlderBookings";
 import AddBookings from "./pages/AddBookings";
 import Packages from "./pages/Packages";
+import Availability from "./pages/Availability";
 
 import { useEffect, lazy, Suspense } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
@@ -41,6 +42,7 @@ function App() {
         <Route path="/booknow" element={<BookNow />} />
         <Route path="/booking/:token" element={<PublicBooking />} />
         <Route path="/menu" element={<Menu />} />
+        <Route path="/availability" element={<Availability />} />
         <Route path="/tour" element={<Suspense fallback={null}><ShopTour /></Suspense>} />
 
         <Route path="/" element={<Layout />}>

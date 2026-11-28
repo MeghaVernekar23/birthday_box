@@ -1,0 +1,148 @@
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import DatePicker from "react-datepicker";
+import "react-datepicker/dist/react-datepicker.css";
+import logo from "../images/logo_mark.png";
+import { BASE_URL } from "../services/utils";
+import "./BookNow.css";
+import "./Availability.css";
+
+const toISODate = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// "4:00 PM" + "1.5 Hours (Classic)" -> "5:30 PM". Returns null if either can't be read.
+function endTime(slot, duration) {
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec((slot || "").trim());
+  const hours = parseFloat(duration);
+  if (!m || Number.isNaN(hours)) return null;
+  let h = Number(m[1]) % 12;
+  if ((m[3] || "").toUpperCase() === "PM") h += 12;
+  const total = h * 60 + Number(m[2]) + Math.round(hours * 60);
+  const eh = Math.floor(total / 60) % 24;
+  const em = total % 60;
+  return `${eh % 12 || 12}:${String(em).padStart(2, "0")} ${eh >= 12 ? "PM" : "AM"}`;
+}
+
+const STATUS_LABEL = { confirmed: "Confirmed", pending: "Pending" };
+
+// Public page (/availability): pick a date, see that day's bookings as cards.
+// The API returns schedule details only, never customer names, contacts or payments.
+export default function Availability() {
+  const navigate = useNavigate();
+  const [date, setDate] = useState(new Date());
+  const [bookings, setBookings] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  // "YYYY-MM-DD" -> number of bookings, for the month shown in the calendar
+  const [month, setMonth] = useState(new Date());
+  const [busyDays, setBusyDays] = useState({});
+
+  const monthKey = toISODate(month).slice(0, 7);
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${BASE_URL}/public/availability/month?month=${monthKey}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((data) => !cancelled && setBusyDays(data.days || {}))
+      .catch(() => !cancelled && setBusyDays({}));
+    return () => { cancelled = true; };
+  }, [monthKey]);
+
+  useEffect(() => {
+    if (!date) return;
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    fetch(`${BASE_URL}/public/availability?date=${toISODate(date)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((data) => !cancelled && setBookings(data.bookings))
+      .catch(() => !cancelled && setError("Couldn't load bookings for this date. Please try again."))
+      .finally(() => !cancelled && setLoading(false));
+    return () => { cancelled = true; };
+  }, [date]);
+
+  const label = date?.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const count = bookings?.length ?? 0;
+
+  return (
+    <div className="bn-root av-page">
+      <nav className="bn-nav">
+        <img src={logo} alt="Birthday Box" className="bn-logo" onClick={() => navigate("/")} />
+        <span className="bn-nav-title">Check Availability</span>
+        <button className="bn-nav-back" onClick={() => navigate("/login")}>← Login</button>
+      </nav>
+
+      <div className="av-wrap">
+        <h2 className="av-h2">Pick a date</h2>
+        <p className="av-sub">See which time slots are already booked on that day.</p>
+
+        <div className="av-layout">
+          <div className="av-picker">
+            <DatePicker
+              selected={date}
+              onChange={(d) => { setDate(d); if (d) setMonth(d); }}
+              onMonthChange={setMonth}
+              inline
+              renderDayContents={(day, d) => {
+                const n = busyDays[toISODate(d)];
+                return (
+                  <span className="av-daycell" title={n ? `${n} ${n === 1 ? "booking" : "bookings"}` : undefined}>
+                    {day}
+                    {n ? <span className="av-dot" aria-hidden="true" /> : null}
+                  </span>
+                );
+              }}
+            />
+            <p className="av-legend"><span className="av-dot av-dot--legend" aria-hidden="true" /> Has bookings</p>
+          </div>
+
+          <section className="av-day" aria-live="polite">
+            <header className="av-day-head">
+              <span className="av-date">{label}</span>
+              {!loading && !error && bookings && (
+                <span className="av-badge">{count} {count === 1 ? "booking" : "bookings"}</span>
+              )}
+            </header>
+
+            {loading ? (
+              <p className="av-muted">Loading…</p>
+            ) : error ? (
+              <p className="av-error">{error}</p>
+            ) : count === 0 ? (
+              <div className="av-empty">
+                <span aria-hidden="true">🎉</span>
+                <p>No bookings yet. The whole day is open.</p>
+              </div>
+            ) : (
+              <ul className="av-cards">
+                {bookings.map((b, i) => {
+                  const end = endTime(b.time_slot, b.duration);
+                  const status = (b.status || "").toLowerCase();
+                  return (
+                    <li className="av-card" key={`${b.time_slot}-${i}`}>
+                      <div className="av-time">
+                        <strong>{b.time_slot || "Time TBD"}</strong>
+                        {end && <span>to {end}</span>}
+                      </div>
+                      <div className="av-info">
+                        <div className="av-info-top">
+                          <span className="av-pkg">{b.package_name || "Package"}</span>
+                          {STATUS_LABEL[status] && (
+                            <span className={`av-status av-status--${status}`}>{STATUS_LABEL[status]}</span>
+                          )}
+                        </div>
+                        <div className="av-meta">
+                          {b.celebration_name && <span>🎈 {b.celebration_name}</span>}
+                          {b.duration && <span>⏱ {b.duration}</span>}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

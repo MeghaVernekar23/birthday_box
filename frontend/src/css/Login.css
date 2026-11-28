@@ -179,3 +179,22 @@
     text-align: center;
   }
 }
+
+/* ── Check availability (public page) ── */
+.btn-availability {
+  margin-top: 1.5rem;
+  width: 100%;
+  padding: 0.7rem 1rem;
+  background: #fff;
+  color: #764ba2;
+  border: 1.5px solid #764ba2;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.btn-availability:hover {
+  background: rgba(118, 75, 162, 0.08);
+}

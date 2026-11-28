@@ -1,0 +1,49 @@
+/* Public availability page (/availability). Builds on BookNow.css. */
+.av-wrap { max-width: 960px; margin: 0 auto; padding: 32px 16px 48px; }
+.av-wrap * { min-width: 0; }
+.av-h2 { margin: 0 0 4px; color: #1b1464; font-size: 1.4rem; text-align: center; }
+.av-sub { margin: 0 0 20px; color: #777; font-size: 0.92rem; text-align: center; }
+
+.av-layout { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.av-picker { background: #fff; border-radius: 20px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.07); padding: 16px; flex: 0 0 auto; margin: 0 auto; }
+.av-picker .react-datepicker { border: 1px solid #f6d6e6; border-radius: 12px; font-family: inherit; }
+.av-picker .react-datepicker__header { background: #fdf6f9; border-bottom-color: #f6d6e6; }
+.av-picker .react-datepicker__day--selected,
+.av-picker .react-datepicker__day--keyboard-selected { background: #e91e8c; color: #fff; }
+
+.av-day { flex: 1 1 320px; background: #fff; border-radius: 20px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.07); padding: 20px; }
+.av-day-head { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.av-date { color: #1b1464; font-weight: 700; font-size: 1.05rem; }
+.av-badge { background: #e91e8c; color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 0.8rem; font-weight: 600; }
+
+.av-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.av-card { display: flex; gap: 14px; align-items: stretch; border: 1px solid #f6d6e6; border-radius: 14px; padding: 12px; background: #fffafc; }
+.av-time { flex: 0 0 96px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; background: linear-gradient(135deg, #e91e8c, #f7941d); color: #fff; border-radius: 10px; padding: 10px 6px; }
+.av-time strong { font-size: 1.05rem; white-space: nowrap; }
+.av-time span { font-size: 0.75rem; opacity: 0.9; }
+.av-info { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.av-info-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.av-pkg { color: #1b1464; font-weight: 700; font-size: 1rem; overflow-wrap: anywhere; }
+.av-status { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; border-radius: 999px; padding: 2px 8px; }
+.av-status--confirmed { background: #e3f7ef; color: #1d8a66; }
+.av-status--pending { background: #fff3e0; color: #b45309; }
+.av-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: #555; font-size: 0.85rem; }
+
+.av-empty { text-align: center; padding: 24px 8px; color: #555; }
+.av-empty span { font-size: 2rem; }
+.av-empty p { margin: 8px 0 0; }
+.av-muted { color: #666; margin: 0; }
+.av-error { color: #dc2626; margin: 0; font-size: 0.9rem; }
+
+@media (max-width: 480px) {
+  .av-day { padding: 16px; }
+  .av-time { flex-basis: 84px; }
+  .av-time strong { font-size: 0.95rem; }
+}
+
+/* Dot under days that have bookings */
+.av-daycell { position: relative; display: inline-block; width: 100%; }
+.av-dot { position: absolute; left: 50%; bottom: -3px; transform: translateX(-50%); width: 5px; height: 5px; border-radius: 50%; background: #e91e8c; }
+.av-picker .react-datepicker__day--selected .av-dot { background: #fff; }
+.av-legend { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 10px 0 0; font-size: 0.8rem; color: #666; }
+.av-dot--legend { position: static; transform: none; display: inline-block; }
