@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from fastapi.security import OAuth2PasswordRequestForm
 
 from db.sessions import get_db
-from db.models.user_pydantic_model import Token, UserCreate, UserResponse
-from services.users_services import create_user, authenticate_user
-from services.oauth import get_current_user
-from utils.exceptions import UserAlreadyExistsException, InvalidCredentialException
+from db.models.user_pydantic_model import Token, UserResponse
+from services.users_services import check_credentials
+from services.oauth import get_current_user, create_access_token, STAFF_LOGIN_EXPIRE
+from services.otp_service import start_otp_login, verify_otp, OtpSendError, OtpInvalidError
+from utils.exceptions import InvalidCredentialException
 
 # Initialize the router
 users_router = APIRouter(
@@ -36,60 +38,54 @@ async def read_protected_data(
 
 
 @users_router.post(
-    "/add-user",
-    response_model=Token,
-    description="Create a new user and return an authentication token.",
-)
-async def add_user(
-    user: UserCreate,
-    db: Session = Depends(get_db),
-) -> Token:
-    """
-    Create a new user account.
-
-    Args:
-        user (UserCreate): The user details for creating the account.
-        db (Session): SQLAlchemy database session.
-
-    Returns:
-        Token: The access token for the newly created user.
-
-    Raises:
-        HTTPException: If the user already exists or an unexpected error occurs.
-    """
-    try:
-        return create_user(user=user, db=db)
-    except UserAlreadyExistsException as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        raise HTTPException(status_code=500, detail="Internal server error") from e
-
-
-@users_router.post(
     "/login",
-    response_model=Token,
-    description="Authenticate an existing user and return an access token.",
+    description=(
+        "Step 1 of sign-in: check username and password. Staff and admin accounts then get a "
+        "6-digit code in the Telegram group and must call /users/login/verify-otp. The 'customer' "
+        "service account used by the public booking page gets its token straight away."
+    ),
 )
 async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
-) -> Token:
-    """
-    Authenticate a user and return an access token.
-
-    Args:
-        form_data (OAuth2PasswordRequestForm): Login form containing username and password.
-        db (Session): SQLAlchemy database session.
-
-    Returns:
-        Token: The access token for the authenticated user.
-
-    Raises:
-        HTTPException: If the credentials are invalid or an unexpected error occurs.
-    """
+) -> dict:
     try:
-        return authenticate_user(user=form_data, db=db)
+        user = check_credentials(user=form_data, db=db)
     except InvalidCredentialException as e:
         raise HTTPException(status_code=401, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail="Internal server error") from e
+
+    if user.role == "customer":
+        # Booking-page service account: no OTP, short-lived token (unchanged behaviour).
+        token = create_access_token(data={"sub": user.username, "role": user.role})
+        return {"access_token": token, "token_type": "bearer", "role": user.role}
+
+    try:
+        otp = start_otp_login(user.username, user.role)
+    except OtpSendError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    return {"otp_required": True, **otp}
+
+
+class OtpVerify(BaseModel):
+    otp_session: str
+    otp: str
+
+
+@users_router.post(
+    "/login/verify-otp",
+    response_model=Token,
+    description="Step 2 of sign-in: the 6-digit code from Telegram. Returns a token valid for 72 hours.",
+)
+async def login_verify_otp(body: OtpVerify) -> Token:
+    try:
+        user = verify_otp(body.otp_session, body.otp)
+    except OtpInvalidError as e:
+        # 400, not 401: the frontend treats 401 as "session expired" and redirects.
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    token = create_access_token(
+        data={"sub": user["username"], "role": user["role"]},
+        expires_delta=STAFF_LOGIN_EXPIRE,
+    )
+    return {"access_token": token, "token_type": "bearer", "role": user["role"]}

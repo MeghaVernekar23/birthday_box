@@ -8,6 +8,8 @@ from jose import jwt, JWTError
 SECRET_KEY = "secret_key"
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
+# Staff logins that passed the Telegram OTP stay signed in this long (on any device).
+STAFF_LOGIN_EXPIRE = timedelta(hours=72)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated= "auto" )
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/users/login")

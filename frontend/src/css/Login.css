@@ -198,3 +198,27 @@
 .btn-availability:hover {
   background: rgba(118, 75, 162, 0.08);
 }
+
+/* ── OTP step ── */
+.form-group input.otp-input {
+  font-size: 1.5rem;
+  letter-spacing: 0.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  padding-left: 1.5rem; /* balance the trailing letter-spacing */
+}
+
+.btn-login:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.otp-back {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+}
