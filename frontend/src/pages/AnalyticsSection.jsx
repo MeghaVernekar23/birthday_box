@@ -44,6 +44,38 @@ function getMonthlyData(bookings) {
   return Object.values(counts);
 }
 
+// Days in each of the same 13 months as Monthly Bookings with zero active bookings.
+// Only days that have already happened count (today's and future days can still be
+// booked), and days before the very first booking are skipped (nothing to measure yet).
+function getNoBookingDaysData(bookings) {
+  const active = bookings.filter((b) => !isCancelled(b) && b.event_date);
+  const bookedDays = new Set(active.map((b) => b.event_date));
+  const firstDay = active.reduce((min, b) => (min && min < b.event_date ? min : b.event_date), null);
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const iso = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+  const rows = [];
+  for (let i = 12; i >= 0; i--) {
+    const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const daysInMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+    let empty = 0;
+    let counted = 0;
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), day);
+      if (d >= today) break;
+      const key = iso(d);
+      if (!firstDay || key < firstDay) continue;
+      counted += 1;
+      if (!bookedDays.has(key)) empty += 1;
+    }
+    rows.push({ label: `${MONTHS[start.getMonth()]} ${start.getFullYear()}`, count: empty, days: counted });
+  }
+  return rows;
+}
+
 function getStatusData(bookings) {
   const counts = {};
   bookings.forEach((b) => {
@@ -219,6 +251,7 @@ const AnalyticsSection = () => {
   }, []);
 
   const monthlyData = useMemo(() => getMonthlyData(bookings), [bookings]);
+  const noBookingDaysData = useMemo(() => getNoBookingDaysData(bookings), [bookings]);
   const statusData = useMemo(() => getStatusData(bookings), [bookings]);
   const celebrationData = useMemo(() => getCelebrationData(bookings), [bookings]);
   const packageData = useMemo(() => getPackageData(bookings), [bookings]);
@@ -293,6 +326,38 @@ const AnalyticsSection = () => {
             <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
             <Tooltip />
             <Bar dataKey="count" name="Bookings" fill="#3d38a8" radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+
+      {/* Days With No Bookings */}
+      <div className="analytics-card">
+        <h6>Days With No Bookings <span style={{ fontSize: 11, color: "#888", fontWeight: 400 }}>(days so far with not a single booking)</span></h6>
+        <ResponsiveContainer width="100%" height={260}>
+          <BarChart data={noBookingDaysData} margin={{ top: 16, right: 16, left: 0, bottom: 40 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} />
+            <XAxis
+              dataKey="label"
+              tick={{ fontSize: isMobile ? 10 : 11 }}
+              angle={-35}
+              textAnchor="end"
+              interval={isMobile ? 2 : 0}
+            />
+            <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+            <Tooltip
+              formatter={(val, name, props) => [
+                props.payload.days ? `${val} of ${props.payload.days} days` : "No data yet",
+                "No-booking days",
+              ]}
+            />
+            <Bar dataKey="count" name="No-booking days" fill="#f05537" radius={[4, 4, 0, 0]}>
+              <LabelList
+                dataKey="count"
+                position="top"
+                formatter={(v) => (v > 0 ? v : "")}
+                style={{ fontSize: 10, fill: "#555", fontWeight: 600 }}
+              />
+            </Bar>
           </BarChart>
         </ResponsiveContainer>
       </div>
