@@ -47,3 +47,45 @@
 .av-picker .react-datepicker__day--selected .av-dot { background: #fff; }
 .av-legend { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 10px 0 0; font-size: 0.8rem; color: #666; }
 .av-dot--legend { position: static; transform: none; display: inline-block; }
+
+/* Celebrant name + phone (staff) / login link (public) */
+.av-contact { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding-top: 6px; border-top: 1px dashed #f6d6e6; font-size: 0.88rem; }
+.av-name { color: #1b1464; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-phone { color: #e91e8c; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.av-phone:hover { text-decoration: underline; }
+.av-login-link { align-self: flex-start; background: none; border: 0; padding: 4px 0; font: inherit; font-size: 0.85rem; font-weight: 600; color: #764ba2; cursor: pointer; text-align: left; }
+.av-login-link:hover { text-decoration: underline; }
+
+/* Overflow guards: long package / occasion names wrap instead of pushing the card wider */
+.av-layout, .av-day, .av-card, .av-info { max-width: 100%; }
+.av-meta span { overflow-wrap: anywhere; }
+.av-date { overflow-wrap: anywhere; }
+.av-page .bn-nav-back { white-space: nowrap; flex-shrink: 0; }
+.av-page .bn-nav-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Tablets and below: calendar on top, cards full width */
+@media (max-width: 760px) {
+  .av-layout { flex-direction: column; align-items: stretch; }
+  .av-picker { align-self: center; }
+  .av-day { flex-basis: auto; }
+}
+
+/* Phones: stack each card, time becomes a strip across the top */
+@media (max-width: 420px) {
+  .av-wrap { padding: 20px 12px 40px; }
+  .av-h2 { font-size: 1.2rem; }
+  .av-picker { padding: 10px; }
+  .av-card { flex-direction: column; gap: 10px; }
+  .av-time { flex: none; flex-direction: row; justify-content: space-between; gap: 8px; padding: 8px 12px; }
+  .av-contact { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .av-name { white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* Very small phones: shrink calendar cells so it fits a 320px screen */
+@media (max-width: 340px) {
+  .av-picker .react-datepicker__day,
+  .av-picker .react-datepicker__day-name { width: 1.6rem; line-height: 1.6rem; margin: 0.12rem; }
+}
+.av-phone--masked { color: #555; letter-spacing: 0.03em; }
+.av-contact .av-login-link { margin-left: auto; }
+@media (max-width: 420px) { .av-contact .av-login-link { margin-left: 0; } }
