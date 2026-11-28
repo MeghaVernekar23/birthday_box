@@ -10,17 +10,35 @@ import "./Availability.css";
 const toISODate = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-// "4:00 PM" + "1.5 Hours (Classic)" -> "5:30 PM". Returns null if either can't be read.
-function endTime(slot, duration) {
+// Bookings store the slot as text in two formats: the public form saves "3:00 PM",
+// the staff form saves 24-hour "15:00". Both are IST wall-clock times.
+// Returns minutes after midnight, or null if unreadable.
+function slotMinutes(slot) {
   const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec((slot || "").trim());
+  if (!m) return null;
+  let h = Number(m[1]);
+  const meridiem = (m[3] || "").toUpperCase();
+  if (meridiem) h = (h % 12) + (meridiem === "PM" ? 12 : 0);
+  return h * 60 + Number(m[2]);
+}
+
+const fmtMinutes = (total) => {
+  const h = Math.floor(total / 60) % 24;
+  return `${h % 12 || 12}:${String(total % 60).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+};
+
+// "15:00" or "3:00 PM" -> "3:00 PM"; anything unreadable is shown as stored
+function formatSlot(slot) {
+  const mins = slotMinutes(slot);
+  return mins === null ? slot : fmtMinutes(mins);
+}
+
+// start + "1.5 Hours (Classic)" -> end time, e.g. "4:30 PM"
+function endTime(slot, duration) {
+  const start = slotMinutes(slot);
   const hours = parseFloat(duration);
-  if (!m || Number.isNaN(hours)) return null;
-  let h = Number(m[1]) % 12;
-  if ((m[3] || "").toUpperCase() === "PM") h += 12;
-  const total = h * 60 + Number(m[2]) + Math.round(hours * 60);
-  const eh = Math.floor(total / 60) % 24;
-  const em = total % 60;
-  return `${eh % 12 || 12}:${String(em).padStart(2, "0")} ${eh >= 12 ? "PM" : "AM"}`;
+  if (start === null || Number.isNaN(hours)) return null;
+  return fmtMinutes(start + Math.round(hours * 60));
 }
 
 // "2026-11-20" -> local Date (new Date("2026-11-20") would be UTC midnight)
@@ -164,7 +182,7 @@ export default function Availability() {
                   return (
                     <li className="av-card" key={`${b.time_slot}-${i}`}>
                       <div className="av-time">
-                        <strong>{b.time_slot || "Time TBD"}</strong>
+                        <strong>{b.time_slot ? formatSlot(b.time_slot) : "Time TBD"}</strong>
                         {end && <span>to {end}</span>}
                       </div>
                       <div className="av-info">
