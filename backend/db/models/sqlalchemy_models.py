@@ -90,3 +90,17 @@ class Holiday(Base):
     title = Column(String, nullable=False)
     date = Column(Date, nullable=False, unique=True)
    
+
+
+class BackofficeItem(Base):
+    """Cost sheet kept by the owner: what an item (e.g. Fog Entry) is sold for and the profit on it."""
+    __tablename__ = "backoffice_items"
+
+    item_id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    # Booking duration this row applies to, e.g. "1.5 Hours (Classic)"; NULL = any duration.
+    # (name, duration) is kept unique by the service.
+    duration = Column(String, nullable=True)
+    price = Column(Float, nullable=False)
+    profit = Column(Float, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)

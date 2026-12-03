@@ -15,7 +15,9 @@ import {
   LogOut,
   Package,
   MessageSquareText,
+  Briefcase,
 } from "lucide-react";
+import { canUseBackoffice } from "../services/backofficeService";
 
 const navItems = [
   { label: "Dashboard", path: "/dashboard", Icon: LayoutDashboard },
@@ -50,6 +52,11 @@ const Layout = () => {
     }
   }, [location]);
 
+  // Backoffice entry is only shown to the account that owns it (rohit).
+  const visibleNav = canUseBackoffice()
+    ? [...navItems, { label: "Backoffice", path: "/backoffice", Icon: Briefcase }]
+    : navItems;
+
   const isActive = (path) => location.pathname === path;
 
   const handleNav = (path) => {
@@ -74,7 +81,7 @@ const Layout = () => {
         </div>
 
         <nav className="sidebar-nav">
-          {navItems.map((item) =>
+          {visibleNav.map((item) =>
             item.children ? (
               <div key={item.label}>
                 <button

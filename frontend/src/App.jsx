@@ -14,6 +14,7 @@ import OlderBookings from "./pages/OlderBookings";
 import AddBookings from "./pages/AddBookings";
 import Packages from "./pages/Packages";
 import Availability from "./pages/Availability";
+import Backoffice from "./pages/Backoffice";
 
 import { useEffect, lazy, Suspense } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
@@ -54,6 +55,7 @@ function App() {
           <Route path="addbooking" element={<AddBookings />} />
           <Route path="packages" element={<Packages />} />
           <Route path="scheduled-messages" element={<ScheduledMessages />} />
+          <Route path="backoffice" element={<Backoffice />} />
         </Route>
       </Routes>
     </>
