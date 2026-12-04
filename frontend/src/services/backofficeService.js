@@ -30,3 +30,17 @@ export const fetchBookingProfits = (month) =>
   apiRequest({
     url: `${BASE_URL}/backoffice/booking-profits${month ? `?month=${encodeURIComponent(month)}` : ""}`,
   });
+
+// Discount one line of a booking (backoffice only; the booking itself is unchanged).
+export const setLineDiscount = (bookingId, lineKey, charged) =>
+  apiRequest({
+    url: `${BASE_URL}/backoffice/bookings/${bookingId}/discount`,
+    method: "PUT",
+    data: { line_key: lineKey, charged },
+  });
+
+export const clearLineDiscount = (bookingId, lineKey) =>
+  apiRequest({
+    url: `${BASE_URL}/backoffice/bookings/${bookingId}/discount?line_key=${encodeURIComponent(lineKey)}`,
+    method: "DELETE",
+  });

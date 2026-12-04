@@ -271,3 +271,39 @@
   .bo-chip { font-size: 0.76rem; padding: 0.3rem 0.6rem; }
   .bo-total-value { font-size: 1.4rem; }
 }
+
+/* Per-booking discounts */
+.bo-charged { white-space: nowrap; }
+.bo-strike { color: #94a3b8; text-decoration: line-through; margin-right: 0.35rem; font-size: 0.8rem; }
+.bo-discounted { color: #b45309; font-weight: 700; }
+.bo-charge-actions { display: inline-flex; gap: 0.1rem; margin-left: 0.35rem; }
+.bo-charge-actions .bo-link { font-size: 0.75rem; padding: 0 0.25rem; }
+.bo-link--muted { color: #64748b; }
+.bo-link:disabled { opacity: 0.5; cursor: default; }
+.bo-charge-edit { display: inline-flex; align-items: center; gap: 0.3rem; justify-content: flex-end; }
+.bo-charge-edit input {
+  width: 92px; padding: 0.3rem 0.5rem; border: 1.5px solid #d6197f; border-radius: 6px;
+  font-size: 0.85rem; font-family: inherit; text-align: right; outline: none;
+  box-shadow: 0 0 0 3px rgba(214, 25, 127, 0.12);
+}
+.bo-btn--sm { padding: 0.3rem 0.6rem; font-size: 0.75rem; border-radius: 6px; }
+.bo-line-discounted > td { background: #fffbeb; }
+.bo-disc-tag { font-size: 0.72rem; color: #b45309; font-weight: 600; margin-top: 0.1rem; }
+.bo-disc-note { font-weight: 600; color: #b45309; font-size: 0.8rem; }
+
+@media (max-width: 768px) {
+  .bo-table--inner > tbody > tr.bo-line-discounted { background: #fffbeb; border-color: #fcd34d; }
+  /* Charged cell gets the full width so the edit box and buttons fit */
+  .bo-stack td.bo-charged { grid-column: 1 / -1; white-space: normal; }
+  .bo-charge-edit { display: flex; justify-content: flex-start; margin-top: 0.15rem; }
+  .bo-charge-edit input { flex: 1 1 auto; width: auto; min-width: 0; font-size: 16px; text-align: left; }
+  .bo-charge-actions .bo-link { font-size: 0.82rem; padding: 0.15rem 0.4rem; }
+}
+.bo-charge-edit .bo-btn { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 768px) {
+  .bo-charge-edit .bo-btn { padding: 0.5rem 0.8rem; font-size: 0.82rem; }
+}
+
+/* Selling below cost */
+.bo-table td.bo-loss, .bo-sum-grid strong.bo-loss { color: #dc2626; font-weight: 700; }
+.bo-pill--loss { background: #fee2e2; color: #b91c1c; }

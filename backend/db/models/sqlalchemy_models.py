@@ -1,5 +1,5 @@
 
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Date, Float
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Date, Float, UniqueConstraint
 from sqlalchemy.sql import func
 from db.sessions import Base
 from sqlalchemy.orm import relationship
@@ -104,3 +104,24 @@ class BackofficeItem(Base):
     price = Column(Float, nullable=False)
     profit = Column(Float, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class BackofficeLineOverride(Base):
+    """Discount on one line of one booking, set in the backoffice.
+
+    The booking's own line price and payment_total are changed to the discounted
+    amount; this row remembers the original (listed) price so the discount can be
+    shown and undone. line_key is "package" or "addon:<index in additional_items>".
+    description and charged are kept so the row is ignored if the booking is
+    later edited somewhere else.
+    """
+    __tablename__ = "backoffice_line_overrides"
+    __table_args__ = (UniqueConstraint("booking_id", "line_key", name="uq_backoffice_override_line"),)
+
+    override_id = Column(Integer, primary_key=True, index=True)
+    booking_id = Column(Integer, ForeignKey("bookings.booking_id", ondelete="CASCADE"), nullable=False, index=True)
+    line_key = Column(String, nullable=False)
+    description = Column(String, nullable=False)
+    charged = Column(Float, nullable=False)
+    listed = Column(Float, nullable=True)  # original price before the discount
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)

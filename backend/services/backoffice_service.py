@@ -8,14 +8,26 @@ used (BASIC at ₹999 is the 1 hr rate). Each add-on line counts
 when its text starts with an item name ("Fog Entry - ₹750" matches "Fog Entry").
 Lines like "Extra guests: 3 × ₹100" count 3 times. Anything not on the sheet
 adds no profit and is listed as unmatched so it can be added.
+
+Discounts: a line's charged price can be changed per booking (Fog Entry ₹750 ->
+₹600). The item's cost (price - profit) stays the same, so the whole discount
+comes out of the profit: BASIC ₹999 with ₹500 profit costs ₹499; sold for ₹899
+it earns ₹400, sold for ₹100 it loses ₹399.
+
+Discounts change the booking itself: its line price and payment_total drop to
+the discounted amount, so the dashboard and booking pages show the same figure.
+BackofficeLineOverride remembers the original price so the discount can be shown
+and undone. If the booking is later edited elsewhere (the line's text or price
+no longer match), the override is ignored and the booking's prices are used.
 """
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from db.models.sqlalchemy_models import BackofficeItem, Booking, Customer, Packages
+from db.models.sqlalchemy_models import BackofficeItem, BackofficeLineOverride, Booking, Customer, Packages
 from services.booking_status_service import is_active
+from utils.db_utils import get_user_by_username
 
 QTY_RE = re.compile(r"(\d+)\s*[×x]", re.IGNORECASE)
 
@@ -108,6 +120,98 @@ def _match(text: str, items: list[BackofficeItem]) -> BackofficeItem | None:
     return best
 
 
+def _booking_lines(booking: Booking, package: Packages | None) -> list[tuple[str, str, float]]:
+    """(line_key, description, listed price) for each line a booking can have."""
+    out = []
+    if package:
+        charged = booking.package_price if booking.package_price is not None else package.price
+        out.append(("package", package.package_name, float(charged or 0.0)))
+    for idx, line in enumerate(booking.additional_items or []):
+        desc = (line or {}).get("description", "")
+        if desc:
+            out.append((f"addon:{idx}", desc, float((line or {}).get("price") or 0.0)))
+    return out
+
+
+def _is_live(ov: BackofficeLineOverride | None, desc: str, current: float) -> bool:
+    """The override still describes the booking (not edited elsewhere since)."""
+    return (ov is not None and ov.listed is not None
+            and ov.description == desc and ov.charged == current)
+
+
+def _set_line_price(booking: Booking, line_key: str, current: float, price: float) -> None:
+    """Change one line's price on the booking and move payment_total by the same amount."""
+    if line_key == "package":
+        booking.package_price = float(price)
+    else:
+        idx = int(line_key.split(":")[1])
+        items = [dict(i or {}) for i in (booking.additional_items or [])]
+        items[idx]["price"] = float(price)
+        booking.additional_items = items  # new list so SQLAlchemy saves the JSON
+    booking.payment_total = round((booking.payment_total or 0.0) + (price - current), 2)
+
+
+def _touch(db: Session, booking: Booking, username: str | None) -> None:
+    booking.updated_at = datetime.now(timezone.utc)
+    user = get_user_by_username(username, db) if username else None
+    if user:
+        booking.updated_by = user.id
+
+
+def _find_line(db: Session, booking_id: int, line_key: str) -> tuple[Booking, tuple[str, str, float]]:
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise LookupError("Booking not found.")
+    package = db.get(Packages, booking.package_id) if booking.package_id else None
+    line = next((l for l in _booking_lines(booking, package) if l[0] == line_key), None)
+    if not line:
+        raise LookupError("That line isn't on this booking any more. Refresh and try again.")
+    return booking, line
+
+
+def set_line_override(db: Session, booking_id: int, line_key: str, charged: float,
+                      username: str | None = None) -> None:
+    """Discount one line: the booking's price and total change, the original is remembered."""
+    booking, (_, desc, current) = _find_line(db, booking_id, line_key)
+    ov = db.query(BackofficeLineOverride).filter_by(booking_id=booking_id, line_key=line_key).first()
+    if ov and not _is_live(ov, desc, current):
+        # Booking was edited elsewhere since: its current price is the new starting point.
+        db.delete(ov)
+        db.flush()
+        ov = None
+    listed = ov.listed if ov else current
+
+    _set_line_price(booking, line_key, current, charged)
+    if charged == listed:
+        # Back to the original price: nothing to remember.
+        if ov:
+            db.delete(ov)
+    elif ov:
+        ov.charged = charged
+    else:
+        db.add(BackofficeLineOverride(booking_id=booking_id, line_key=line_key,
+                                      description=desc, charged=charged, listed=listed))
+    _touch(db, booking, username)
+    db.commit()
+
+
+def clear_line_override(db: Session, booking_id: int, line_key: str, username: str | None = None) -> bool:
+    """Undo a discount: the booking goes back to the original price."""
+    ov = db.query(BackofficeLineOverride).filter_by(booking_id=booking_id, line_key=line_key).first()
+    if not ov:
+        return False
+    try:
+        booking, (_, desc, current) = _find_line(db, booking_id, line_key)
+    except LookupError:
+        booking = None
+    if booking and _is_live(ov, desc, current):
+        _set_line_price(booking, line_key, current, ov.listed)
+        _touch(db, booking, username)
+    db.delete(ov)
+    db.commit()
+    return True
+
+
 def _totals(bookings: list[dict]) -> dict:
     amount = round(sum(b["amount"] for b in bookings), 2)
     profit = round(sum(b["profit"] for b in bookings), 2)
@@ -126,6 +230,7 @@ def booking_profits(db: Session, month: str | None = None) -> dict:
     are returned; "overall" covers every active booking.
     """
     items = db.query(BackofficeItem).all()
+    overrides = {(o.booking_id, o.line_key): o for o in db.query(BackofficeLineOverride).all()}
     rows = (
         db.query(Booking, Customer, Packages)
         .outerjoin(Customer, Booking.customer_id == Customer.customer_id)
@@ -140,35 +245,42 @@ def booking_profits(db: Session, month: str | None = None) -> dict:
             continue
         # One line per thing sold, so the booking can be opened to see where the profit comes from.
         lines = []
+        for key, desc, listed in _booking_lines(booking, package):
+            if key == "package":
+                item = _match_package(package.package_name, booking.duration, booking.package_price, items)
+                qty = 1
+                matched = f"{item.name} ({item.duration})" if item and item.duration else item.name if item else None
+            else:
+                item = _match(desc, items)
+                m = QTY_RE.search(desc)
+                qty = int(m.group(1)) if m else 1
+                matched = item.name if item else None
 
-        if package:
-            item = _match_package(package.package_name, booking.duration, booking.package_price, items)
-            charged = booking.package_price if booking.package_price is not None else package.price
-            lines.append({
-                "kind": "package",
-                "label": package.package_name,
-                "detail": booking.duration or "no duration saved",
-                "matched_item": (f"{item.name} ({item.duration})" if item and item.duration else item.name if item else None),
-                "quantity": 1,
-                "amount": charged or 0.0,
-                "profit": item.profit if item else 0.0,
-            })
+            # The booking already holds the discounted price; the override gives the original.
+            ov = overrides.get((booking.booking_id, key))
+            discounted = _is_live(ov, desc, listed)
+            charged = listed
+            if discounted:
+                listed = ov.listed
+            if not item:
+                line_profit = 0.0
+            elif discounted:
+                # Cost is fixed, so the discount comes straight off the profit (can go negative).
+                line_profit = charged - (item.price - item.profit) * qty
+            else:
+                line_profit = item.profit * qty
 
-        for line in booking.additional_items or []:
-            desc = (line or {}).get("description", "")
-            if not desc:
-                continue
-            item = _match(desc, items)
-            m = QTY_RE.search(desc)
-            qty = int(m.group(1)) if m else 1
             lines.append({
-                "kind": "addon",
+                "line_key": key,
+                "kind": key.split(":")[0],
                 "label": desc,
-                "detail": None,
-                "matched_item": item.name if item else None,
+                "detail": (booking.duration or "no duration saved") if key == "package" else None,
+                "matched_item": matched,
                 "quantity": qty,
-                "amount": float((line or {}).get("price") or 0.0),
-                "profit": item.profit * qty if item else 0.0,
+                "listed_amount": listed,
+                "amount": charged,
+                "discounted": discounted,
+                "profit": line_profit,
             })
 
         for ln in lines:
@@ -180,7 +292,10 @@ def booking_profits(db: Session, month: str | None = None) -> dict:
             for ln in lines if ln["matched_item"] is None
         ]
 
-        amount = booking.payment_total or 0.0
+        # payment_total already has the discounts taken off.
+        discount = sum(ln["listed_amount"] - ln["amount"] for ln in lines)
+        amount = round(booking.payment_total or 0.0, 2)
+        listed_total = round(amount + discount, 2)
         bookings.append({
             "booking_id": booking.booking_id,
             "customer_name": booking.celebrant_name or (customer.name if customer else ""),
@@ -189,6 +304,8 @@ def booking_profits(db: Session, month: str | None = None) -> dict:
             "package_name": package.package_name if package else None,
             "duration": booking.duration,
             "amount": amount,
+            "listed_amount": listed_total,
+            "discount": round(discount, 2),
             "paid": booking.payment_paid or 0.0,
             "profit": round(profit, 2),
             "profit_percent": profit_percent(profit, amount),

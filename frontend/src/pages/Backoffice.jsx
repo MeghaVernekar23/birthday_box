@@ -15,11 +15,18 @@ import {
   updateBackofficeItem,
   deleteBackofficeItem,
   fetchBookingProfits,
+  setLineDiscount,
+  clearLineDiscount,
 } from "../services/backofficeService";
 import "../css/Backoffice.css";
 
-const inr = (n) =>
-  "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+// Losses show as "−₹399".
+const inr = (n) => {
+  const v = Number(n || 0);
+  return (v < 0 ? "−₹" : "₹") + Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+};
+const lossClass = (n) => (Number(n) < 0 ? "bo-loss" : "");
+const pill = (n) => <span className={`bo-pill${Number(n) < 0 ? " bo-pill--loss" : ""}`}>{pct(n)}</span>;
 const pct = (n) => `${Number(n || 0).toFixed(1)}%`;
 const pctOf = (profit, price) => (Number(price) > 0 ? (Number(profit) / Number(price)) * 100 : 0);
 
@@ -287,13 +294,50 @@ function ItemsTab({ items, reload, otherPackages }) {
 }
 
 // Where a booking's profit comes from: one line per package / add-on.
-function Breakdown({ booking }) {
+// Each line's charged price can be discounted; the item's cost stays fixed, so the
+// discount comes off the profit (selling below cost shows a loss). The discount is
+// saved on the booking itself, so its total matches everywhere else in the app.
+function Breakdown({ booking, onChanged }) {
+  const [editKey, setEditKey] = useState(null);
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
   const lines = booking.lines;
-  const linesTotal = lines.reduce((s, l) => s + l.amount, 0);
-  // Discounts or manual price changes: the booking total differs from its lines.
-  const diff = Math.round((booking.amount - linesTotal) * 100) / 100;
+  const listedTotal = lines.reduce((s, l) => s + l.listed_amount, 0);
+  // Price changes made on the booking itself: its total differs from its lines.
+  const diff = Math.round((booking.listed_amount - listedTotal) * 100) / 100;
+
+  const startEdit = (l) => { setEditKey(l.line_key); setValue(String(l.amount)); };
+  const cancel = () => { setEditKey(null); setValue(""); };
+
+  const save = async (l) => {
+    const charged = Number(value);
+    if (value === "" || isNaN(charged) || charged < 0) return notify.warning("Enter the amount the customer paid.");
+    setSaving(true);
+    try {
+      await setLineDiscount(booking.booking_id, l.line_key, charged);
+      cancel();
+      await onChanged();
+    } catch (err) {
+      notify.error(readError(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reset = async (l) => {
+    setSaving(true);
+    try {
+      await clearLineDiscount(booking.booking_id, l.line_key);
+      await onChanged();
+    } catch (err) {
+      notify.error(readError(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <div className="bo-breakdown">
+    <div className="bo-breakdown" onClick={(e) => e.stopPropagation()}>
       <table className="bo-table bo-table--inner bo-stack">
         <thead>
           <tr>
@@ -305,8 +349,8 @@ function Breakdown({ booking }) {
           </tr>
         </thead>
         <tbody>
-          {lines.map((l, i) => (
-            <tr key={i}>
+          {lines.map((l) => (
+            <tr key={l.line_key} className={l.discounted ? "bo-line-discounted" : ""}>
               <td className="bo-cell-title">
                 <span className="bo-kind">{l.kind === "package" ? "Package" : "Add-on"}</span>
                 {l.label}
@@ -317,14 +361,40 @@ function Breakdown({ booking }) {
                   ? <>{l.matched_item}{l.quantity > 1 && <span className="bo-muted"> × {l.quantity}</span>}</>
                   : <span className="bo-warn">Not on cost sheet</span>}
               </td>
-              <td className="num" data-label="Charged">{inr(l.amount)}</td>
-              <td className="num" data-label="Profit">{inr(l.profit)}</td>
-              <td className="num" data-label="Profit %">{l.matched_item ? pct(l.profit_percent) : "—"}</td>
+              <td className="num bo-charged" data-label="Charged">
+                {editKey === l.line_key ? (
+                  <form className="bo-charge-edit" onSubmit={(e) => { e.preventDefault(); save(l); }}>
+                    <input type="number" min="0" step="any" value={value} autoFocus
+                      aria-label={`Amount charged for ${l.label}`}
+                      onChange={(e) => setValue(e.target.value)}
+                      onKeyDown={(e) => e.key === "Escape" && cancel()} />
+                    <button className="bo-btn bo-btn--sm" disabled={saving}>{saving ? "…" : "Save"}</button>
+                    <button type="button" className="bo-btn bo-btn--sm bo-btn--ghost" onClick={cancel}>Cancel</button>
+                  </form>
+                ) : (
+                  <>
+                    {l.discounted && <span className="bo-strike">{inr(l.listed_amount)}</span>}
+                    <span className={l.discounted ? "bo-discounted" : ""}>{inr(l.amount)}</span>
+                    <span className="bo-charge-actions">
+                      <button type="button" className="bo-link" disabled={saving} onClick={() => startEdit(l)}>
+                        {l.discounted ? "Edit" : "Discount"}
+                      </button>
+                      {l.discounted && (
+                        <button type="button" className="bo-link bo-link--muted" disabled={saving} onClick={() => reset(l)}>
+                          Reset
+                        </button>
+                      )}
+                    </span>
+                  </>
+                )}
+              </td>
+              <td className={`num ${lossClass(l.profit)}`} data-label="Profit">{inr(l.profit)}</td>
+              <td className={`num ${lossClass(l.profit)}`} data-label="Profit %">{l.matched_item ? pct(l.profit_percent) : "—"}</td>
             </tr>
           ))}
           {diff !== 0 && (
             <tr>
-              <td className="bo-cell-title"><span className="bo-kind">Other</span>{diff < 0 ? "Discount" : "Extra charge"}</td>
+              <td className="bo-cell-title"><span className="bo-kind">Other</span>{diff < 0 ? "Discount on booking" : "Extra charge"}</td>
               <td className="bo-cell-full"><span className="bo-muted">Booking total differs from its items</span></td>
               <td className="num" data-label="Charged">{diff < 0 ? "−" : ""}{inr(Math.abs(diff))}</td>
               <td className="num" data-label="Profit">{inr(0)}</td>
@@ -334,19 +404,22 @@ function Breakdown({ booking }) {
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={2} className="bo-cell-title">Booking #{booking.booking_id} total</td>
+            <td colSpan={2} className="bo-cell-title">
+              Booking #{booking.booking_id} total
+              {booking.discount > 0 && <span className="bo-disc-note"> · {inr(booking.discount)} discount given</span>}
+            </td>
             <td className="num" data-label="Charged">{inr(booking.amount)}</td>
-            <td className="num" data-label="Profit">{inr(booking.profit)}</td>
-            <td className="num" data-label="Profit %">{pct(booking.profit_percent)}</td>
+            <td className={`num ${lossClass(booking.profit)}`} data-label="Profit">{inr(booking.profit)}</td>
+            <td className={`num ${lossClass(booking.profit)}`} data-label="Profit %">{pct(booking.profit_percent)}</td>
           </tr>
         </tfoot>
       </table>
-      {booking.unmatched_items.length > 0 && (
-        <p className="bo-hint">
-          Lines marked "Not on cost sheet" add no profit. Add them on the Items &amp; margins tab
-          (for packages, with this booking's duration) and the profit updates here.
-        </p>
-      )}
+      <p className="bo-hint">
+        Gave a customer a discount? Click <strong>Discount</strong> on that line and enter what they paid.
+        The item's cost stays the same, so the discount comes off the profit: BASIC ₹999 with ₹500 profit
+        costs ₹499, so ₹899 earns ₹400 and ₹100 is a ₹399 loss. The booking's price and total change too, so the dashboard shows the same amount; Reset puts the original price back.
+        {booking.unmatched_items.length > 0 && " Lines marked \"Not on cost sheet\" add no profit until you add them on the Items & margins tab."}
+      </p>
     </div>
   );
 }
@@ -357,15 +430,15 @@ function SummaryCard({ title, totals, accent }) {
       <div className="bo-sum-title">{title}</div>
       <div className="bo-sum-grid">
         <div><span>Amount</span><strong>{inr(totals.amount)}</strong></div>
-        <div><span>Profit</span><strong>{inr(totals.profit)}</strong></div>
-        <div><span>Profit %</span><strong>{pct(totals.profit_percent)}</strong></div>
+        <div><span>Profit</span><strong className={lossClass(totals.profit)}>{inr(totals.profit)}</strong></div>
+        <div><span>Profit %</span><strong className={lossClass(totals.profit)}>{pct(totals.profit_percent)}</strong></div>
       </div>
       <div className="bo-sum-foot">{totals.bookings} active booking{totals.bookings === 1 ? "" : "s"}</div>
     </div>
   );
 }
 
-function BookingsTab({ data, onMonthChange, loading }) {
+function BookingsTab({ data, onMonthChange, onChanged, loading }) {
   const [openId, setOpenId] = useState(null);
   const [query, setQuery] = useState("");
   if (!data) return <div className="bo-card bo-empty">Loading…</div>;
@@ -452,13 +525,16 @@ function BookingsTab({ data, onMonthChange, loading }) {
                     )}
                   </td>
                   <td data-label="Duration">{b.duration ? shortDuration(b.duration) : <span className="bo-muted">—</span>}</td>
-                  <td className="num" data-label="Amount">{inr(b.amount)}</td>
-                  <td className="num" data-label="Profit">{inr(b.profit)}</td>
-                  <td className="num" data-label="Profit %"><span className="bo-pill">{pct(b.profit_percent)}</span></td>
+                  <td className="num" data-label="Amount">
+                    {inr(b.amount)}
+                    {b.discount > 0 && <div className="bo-disc-tag">−{inr(b.discount)} discount</div>}
+                  </td>
+                  <td className={`num ${lossClass(b.profit)}`} data-label="Profit">{inr(b.profit)}</td>
+                  <td className="num" data-label="Profit %">{pill(b.profit_percent)}</td>
                 </tr>
                 {open && (
                   <tr className="bo-row-detail">
-                    <td colSpan={9} className="bo-cell-full"><Breakdown booking={b} /></td>
+                    <td colSpan={9} className="bo-cell-full"><Breakdown booking={b} onChanged={onChanged} /></td>
                   </tr>
                 )}
               </Fragment>
@@ -554,7 +630,8 @@ const Backoffice = () => {
 
       {tab === "items"
         ? <ItemsTab items={items} reload={reload} otherPackages={packages} />
-        : <BookingsTab data={bookingData} onMonthChange={changeMonth} loading={loadingMonth} />}
+        : <BookingsTab data={bookingData} onMonthChange={changeMonth} loading={loadingMonth}
+            onChanged={async () => setBookingData(await fetchBookingProfits(bookingData?.month))} />}
 
       {bookingData && (
         <div className="bo-total">

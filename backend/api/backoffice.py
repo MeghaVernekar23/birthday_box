@@ -87,3 +87,36 @@ def get_booking_profits(
     db: Session = Depends(get_db),
 ) -> dict:
     return svc.booking_profits(db, month)
+
+
+class LineOverrideIn(BaseModel):
+    line_key: str = Field(pattern=r"^(package|addon:\d+)$")
+    charged: float = Field(ge=0)
+
+
+@backoffice_router.put(
+    "/bookings/{booking_id}/discount",
+    description=(
+        "Set what the customer was really charged for one line of a booking (e.g. Fog Entry ₹600 instead "
+        "of ₹750). The item's cost stays the same, so the discount comes off the profit (it can go negative). "
+        "The booking's line price and total are changed to the discounted amount."
+    ),
+)
+def set_discount(booking_id: int, body: LineOverrideIn, db: Session = Depends(get_db),
+                 user: dict = Depends(require_backoffice_user)) -> dict:
+    try:
+        svc.set_line_override(db, booking_id, body.line_key, body.charged, user["username"])
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    return {"booking_id": booking_id, "line_key": body.line_key, "charged": body.charged}
+
+
+@backoffice_router.delete("/bookings/{booking_id}/discount", description="Remove a line's discount: the booking goes back to the original price.")
+def clear_discount(
+    booking_id: int,
+    line_key: str = Query(pattern=r"^(package|addon:\d+)$"),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_backoffice_user),
+) -> dict:
+    svc.clear_line_override(db, booking_id, line_key, user["username"])
+    return {"booking_id": booking_id, "line_key": line_key, "cleared": True}
