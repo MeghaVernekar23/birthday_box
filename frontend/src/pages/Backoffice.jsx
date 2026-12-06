@@ -73,41 +73,66 @@ const sameItem = (i, name, duration) =>
   i.name.toLowerCase() === name.toLowerCase() && (i.duration || null) === (duration || null);
 
 const emptyForm = { name: "", duration: "", price: "", profit: "" };
-
-function Chip({ pick, active, onPick }) {
-  return (
-    <button type="button" className={`bo-chip${active ? " bo-chip--active" : ""}`} onClick={() => onPick(pick)}>
-      {pick.name}
-      {pick.price != null && <span className="bo-chip-price">{inr(pick.price)}</span>}
-    </button>
-  );
-}
+const CUSTOM = "__custom__";
 
 function ItemsTab({ items, reload, otherPackages }) {
   const [form, setForm] = useState(emptyForm);
+  const [custom, setCustom] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [pickDuration, setPickDuration] = useState("1 Hour (Quick)");
   const profitRef = useRef(null);
+  const customRef = useRef(null);
 
-  const notAdded = (p) => !items.some((i) => sameItem(i, p.name, p.duration));
-  const packagePicks = catalogPackages(pickDuration).filter(notAdded);
-  const otherPicks = otherPackages
-    .filter((n) => !catalogPackages(pickDuration).some((p) => p.name.toLowerCase() === n.name.toLowerCase()))
-    .map((p) => ({ ...p, duration: pickDuration }))
-    .filter(notAdded);
-  const addonPicks = ADDON_PICKS.filter(notAdded);
+  // Every package name on the menu (any duration) plus active packages that aren't on it.
+  const packageNames = useMemo(() => {
+    const names = [];
+    const add = (n) => { if (n && !names.some((x) => x.toLowerCase() === n.toLowerCase())) names.push(n); };
+    DURATIONS.forEach((d) => catalogPackages(d.value).forEach((p) => add(p.name)));
+    otherPackages.forEach((p) => add(p.name));
+    return names;
+  }, [otherPackages]);
+  const isAddon = (name) => ADDON_PICKS.some((a) => a.name.toLowerCase() === name.toLowerCase());
+  // Exact match: the select only shows a value that is one of its options.
+  const known = (name) => ADDON_PICKS.some((a) => a.name === name) || packageNames.includes(name);
 
-  // Quick pick: fill in name, duration and price, then jump to profit.
-  const pick = (p) => {
-    setEditingId(null);
-    setForm({
-      name: p.name,
-      duration: p.duration || "",
-      price: p.price != null ? String(p.price) : "",
-      profit: "",
-    });
+  // Price for an item at a duration: the menu price for that duration, else the add-on / package price.
+  const priceFor = (name, duration) => {
+    const lower = name.toLowerCase();
+    const menu = catalogPackages(duration).find((p) => p.name.toLowerCase() === lower);
+    if (menu) return menu.price;
+    const addon = ADDON_PICKS.find((a) => a.name.toLowerCase() === lower);
+    if (addon) return addon.price;
+    const other = otherPackages.find((p) => p.name.toLowerCase() === lower);
+    return other ? other.price : null;
+  };
+  const taken = (name, duration) =>
+    items.some((i) => i.item_id !== editingId && sameItem(i, name, duration));
+
+  const chooseItem = (value) => {
+    if (value === CUSTOM) {
+      setCustom(true);
+      setForm({ ...form, name: "" });
+      setTimeout(() => customRef.current?.focus(), 0);
+      return;
+    }
+    setCustom(false);
+    if (!value) return setForm({ ...form, name: "" });
+    // Add-ons cost the same for every duration.
+    const duration = isAddon(value) ? "" : form.duration;
+    const price = priceFor(value, duration);
+    setForm({ ...form, name: value, duration, price: price != null ? String(price) : form.price });
     setTimeout(() => profitRef.current?.focus(), 0);
+  };
+
+  const chooseDuration = (duration) => {
+    const price = form.name && !custom ? priceFor(form.name, duration) : null;
+    setForm({ ...form, duration, price: price != null ? String(price) : form.price });
+  };
+
+  const optionLabel = (name) => {
+    const duration = isAddon(name) ? "" : form.duration;
+    const price = priceFor(name, duration);
+    return `${name}${price != null ? ` · ${inr(price)}` : ""}${taken(name, duration) ? " (added)" : ""}`;
   };
 
   const totals = useMemo(() => {
@@ -116,14 +141,15 @@ function ItemsTab({ items, reload, otherPackages }) {
     return { price, profit, percent: pctOf(profit, price) };
   }, [items]);
 
-  const reset = () => { setForm(emptyForm); setEditingId(null); };
+  const reset = () => { setForm(emptyForm); setCustom(false); setEditingId(null); };
 
   const submit = async (e) => {
     e.preventDefault();
     const name = form.name.trim();
     const price = Number(form.price);
     const profit = Number(form.profit);
-    if (!name) return notify.warning("Enter the item name.");
+    if (!name) return notify.warning("Select an item.");
+    if (taken(name, form.duration)) return notify.warning("That item is already on the list for this duration.");
     if (!(price > 0)) return notify.warning("Enter a price greater than 0.");
     if (form.profit === "" || isNaN(profit)) return notify.warning("Enter the profit.");
     if (profit > price) return notify.warning("Profit can't be more than the price.");
@@ -144,6 +170,7 @@ function ItemsTab({ items, reload, otherPackages }) {
 
   const edit = (item) => {
     setEditingId(item.item_id);
+    setCustom(false);
     setForm({
       name: item.name,
       duration: item.duration || "",
@@ -169,58 +196,35 @@ function ItemsTab({ items, reload, otherPackages }) {
       <form className="bo-card bo-form" onSubmit={submit}>
         <h2 className="bo-card-title">{editingId ? "Edit item" : "Add item"}</h2>
 
-        {!editingId && (
-          <div className="bo-quick">
-            <div className="bo-quick-group">
-              <span className="bo-quick-label">Packages for</span>
-              <div className="bo-seg" role="tablist">
-                {DURATIONS.map((d) => (
-                  <button type="button" key={d.value} role="tab" aria-selected={pickDuration === d.value}
-                    className={`bo-seg-btn${pickDuration === d.value ? " bo-seg-btn--active" : ""}`}
-                    onClick={() => setPickDuration(d.value)}>
-                    {d.short}
-                  </button>
-                ))}
-              </div>
-              <div className="bo-chips">
-                {packagePicks.map((p) => (
-                  <Chip key={p.name} pick={p} onPick={pick}
-                    active={form.name === p.name && form.duration === p.duration} />
-                ))}
-                {otherPicks.map((p) => (
-                  <Chip key={`o-${p.name}`} pick={p} onPick={pick}
-                    active={form.name === p.name && form.duration === p.duration} />
-                ))}
-                {packagePicks.length + otherPicks.length === 0 && (
-                  <span className="bo-hint bo-hint--inline">All packages for {shortDuration(pickDuration)} are on the list.</span>
-                )}
-              </div>
-            </div>
-            {addonPicks.length > 0 && (
-              <div className="bo-quick-group">
-                <span className="bo-quick-label">Add-ons (same for every duration)</span>
-                <div className="bo-chips">
-                  {addonPicks.map((p) => (
-                    <Chip key={p.name} pick={p} onPick={pick} active={form.name === p.name && !form.duration} />
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
         <div className="bo-form-row">
           <label className="bo-field">
-            <span>Item</span>
-            <input placeholder="e.g. BASIC or Fog Entry" value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </label>
-          <label className="bo-field">
             <span>Duration</span>
-            <select value={form.duration} onChange={(e) => setForm({ ...form, duration: e.target.value })}>
+            <select value={form.duration} onChange={(e) => chooseDuration(e.target.value)}>
               <option value="">Any duration</option>
               {DURATIONS.map((d) => <option key={d.value} value={d.value}>{d.value}</option>)}
             </select>
+          </label>
+          <label className="bo-field bo-field--item">
+            <span>Item</span>
+            <select value={custom ? CUSTOM : form.name} onChange={(e) => chooseItem(e.target.value)}>
+              <option value="">Select an item…</option>
+              {form.name && !custom && !known(form.name) && <option value={form.name}>{form.name}</option>}
+              <optgroup label="Packages">
+                {packageNames.map((n) => (
+                  <option key={n} value={n} disabled={taken(n, form.duration)}>{optionLabel(n)}</option>
+                ))}
+              </optgroup>
+              <optgroup label="Add-ons (any duration)">
+                {ADDON_PICKS.map((a) => (
+                  <option key={a.name} value={a.name} disabled={taken(a.name, "")}>{optionLabel(a.name)}</option>
+                ))}
+              </optgroup>
+              <option value={CUSTOM}>Other item…</option>
+            </select>
+            {custom && (
+              <input ref={customRef} placeholder="Item name" value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            )}
           </label>
           <label className="bo-field">
             <span>Price (₹)</span>
@@ -261,7 +265,7 @@ function ItemsTab({ items, reload, otherPackages }) {
           </thead>
           <tbody>
             {items.length === 0 ? (
-              <tr><td colSpan={6} className="bo-empty">No items yet. Pick a package or add-on above.</td></tr>
+              <tr><td colSpan={6} className="bo-empty">No items yet. Select a package or add-on above.</td></tr>
             ) : items.map((i) => (
               <tr key={i.item_id}>
                 <td className="bo-cell-title" data-label="Item">{i.name}</td>

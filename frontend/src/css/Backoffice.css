@@ -19,7 +19,7 @@
 
 .bo-form-row { display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: flex-end; }
 .bo-field { display: flex; flex-direction: column; gap: 0.3rem; flex: 1 1 140px; margin: 0; }
-.bo-field:first-child { flex: 2 1 200px; }
+.bo-field--item { flex: 2 1 240px; }
 .bo-field > span {
   font-size: 0.72rem; font-weight: 600; color: #475569; text-transform: uppercase; letter-spacing: 0.05em;
 }
@@ -72,37 +72,12 @@
 .bo-total-value { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .bo-total-pct { font-size: 0.85rem; opacity: 0.9; }
 
-/* Quick pick chips for packages and add-ons */
-.bo-quick { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
-.bo-quick-group { display: flex; flex-direction: column; gap: 0.35rem; }
-.bo-quick-label {
-  font-size: 0.72rem; font-weight: 600; color: #475569; text-transform: uppercase; letter-spacing: 0.05em;
-}
-.bo-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.bo-chip {
-  display: inline-flex; align-items: center; gap: 0.4rem;
-  padding: 0.35rem 0.75rem; border-radius: 999px; border: 1.5px solid #e2e8f0;
-  background: #fff; color: #1e293b; font-size: 0.8rem; font-weight: 600; cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-.bo-chip:hover { border-color: #d6197f; background: #fdf2f8; }
-.bo-chip--active { border-color: #d6197f; background: #fce7f3; color: #9d174d; }
-.bo-chip-price { font-weight: 500; color: #64748b; font-variant-numeric: tabular-nums; }
-
-/* Duration picker, select, search */
+/* Selects, search */
 .bo-field select {
   font-size: 0.9rem; padding: 0.55rem 0.85rem; border: 1.5px solid #e2e8f0; border-radius: 8px;
   background: #f8fafc; color: #1e293b; outline: none; font-family: inherit;
 }
 .bo-field select:focus { border-color: #d6197f; box-shadow: 0 0 0 3px rgba(214, 25, 127, 0.12); background: #fff; }
-.bo-seg { display: inline-flex; flex-wrap: wrap; gap: 0; border: 1.5px solid #e2e8f0; border-radius: 8px; overflow: hidden; align-self: flex-start; }
-.bo-seg-btn {
-  background: #fff; border: none; border-right: 1.5px solid #e2e8f0; padding: 0.35rem 0.8rem;
-  font-size: 0.8rem; font-weight: 600; color: #475569; cursor: pointer;
-}
-.bo-seg-btn:last-child { border-right: none; }
-.bo-seg-btn--active { background: #d6197f; color: #fff; }
-.bo-hint--inline { margin: 0; align-self: center; }
 .bo-muted { color: #94a3b8; }
 .bo-warn { color: #b45309; font-weight: 600; }
 
@@ -167,19 +142,14 @@
   /* iOS zooms into inputs under 16px */
   .bo-field input, .bo-field select, .bo-search, .bo-month-select { font-size: 16px; }
 
-  /* Add-item form: name and duration full width, price/profit side by side */
+  /* Add-item form: duration and item full width, price/profit side by side */
   .bo-form-row { gap: 0.7rem; }
-  .bo-field, .bo-field:first-child { flex: 1 1 100%; }
+  .bo-field { flex: 1 1 100%; }
   .bo-form-row > .bo-field:nth-child(3),
   .bo-form-row > .bo-field:nth-child(4) { flex: 1 1 calc(50% - 0.35rem); min-width: 0; }
   .bo-field--readout { flex: 0 0 auto; flex-direction: row; align-items: baseline; gap: 0.5rem; }
   .bo-form-actions { flex: 1 1 auto; justify-content: flex-end; }
   .bo-form-actions .bo-btn { flex: 1 1 auto; }
-
-  /* Duration switch scrolls sideways instead of wrapping */
-  .bo-seg { display: flex; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-  .bo-seg::-webkit-scrollbar { display: none; }
-  .bo-seg-btn { flex: 1 0 auto; padding: 0.45rem 0.8rem; }
 
   /* Month picker fills the row; summaries stack */
   .bo-month-picker { flex-wrap: nowrap; }
@@ -268,7 +238,6 @@
   .bo-sum-grid { gap: 0.35rem; }
   .bo-sum-grid strong { font-size: 0.92rem; }
   .bo-table--items > tbody > tr, .bo-table--items > tfoot > tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bo-chip { font-size: 0.76rem; padding: 0.3rem 0.6rem; }
   .bo-total-value { font-size: 1.4rem; }
 }
 
