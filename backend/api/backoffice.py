@@ -120,3 +120,65 @@ def clear_discount(
 ) -> dict:
     svc.clear_line_override(db, booking_id, line_key, user["username"])
     return {"booking_id": booking_id, "line_key": line_key, "cleared": True}
+
+
+MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+
+
+class ExpenseIn(BaseModel):
+    name: str = Field(min_length=1)
+    amount: float = Field(gt=0)
+    # "fixed" = every month from start_month (through end_month if set); "one_off" = start_month only.
+    kind: str = Field(pattern=r"^(fixed|one_off)$")
+    start_month: str = Field(pattern=MONTH_PATTERN)
+    end_month: str | None = Field(None, pattern=MONTH_PATTERN)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Name is required.")
+        return v
+
+    @field_validator("end_month", mode="before")
+    @classmethod
+    def blank_end_is_ongoing(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+
+@backoffice_router.get(
+    "/finance",
+    description=(
+        "One month's (month=YYYY-MM, default this month) revenue, booking profit, expenses and net "
+        "profit, the expenses counted in it, and the same figures for every month."
+    ),
+)
+def get_finance(month: str | None = Query(None, pattern=MONTH_PATTERN), db: Session = Depends(get_db)) -> dict:
+    return svc.finance(db, month)
+
+
+@backoffice_router.post("/expenses", description="Add an expense: fixed (e.g. rent, every month) or one-off.")
+def create_expense(body: ExpenseIn, db: Session = Depends(get_db)) -> dict:
+    try:
+        return svc.add_expense(db, body.name, body.amount, body.kind, body.start_month, body.end_month)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@backoffice_router.put("/expenses/{expense_id}")
+def edit_expense(expense_id: int, body: ExpenseIn, db: Session = Depends(get_db)) -> dict:
+    try:
+        e = svc.update_expense(db, expense_id, body.name, body.amount, body.kind, body.start_month, body.end_month)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    if not e:
+        raise HTTPException(status_code=404, detail="Expense not found.")
+    return e
+
+
+@backoffice_router.delete("/expenses/{expense_id}")
+def remove_expense(expense_id: int, db: Session = Depends(get_db)) -> dict:
+    if not svc.delete_expense(db, expense_id):
+        raise HTTPException(status_code=404, detail="Expense not found.")
+    return {"deleted": expense_id}

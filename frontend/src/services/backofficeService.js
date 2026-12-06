@@ -44,3 +44,17 @@ export const clearLineDiscount = (bookingId, lineKey) =>
     url: `${BASE_URL}/backoffice/bookings/${bookingId}/discount?line_key=${encodeURIComponent(lineKey)}`,
     method: "DELETE",
   });
+
+// Month summary: revenue, booking profit, expenses and net profit (month: "YYYY-MM"; omitted = this month).
+export const fetchFinance = (month) =>
+  apiRequest({ url: `${BASE_URL}/backoffice/finance${month ? `?month=${encodeURIComponent(month)}` : ""}` });
+
+// kind: "fixed" (every month from start_month, through end_month if set) or "one_off" (start_month only).
+export const addExpense = (expense) =>
+  apiRequest({ url: `${BASE_URL}/backoffice/expenses`, method: "POST", data: expense });
+
+export const updateExpense = (id, expense) =>
+  apiRequest({ url: `${BASE_URL}/backoffice/expenses/${id}`, method: "PUT", data: expense });
+
+export const deleteExpense = (id) =>
+  apiRequest({ url: `${BASE_URL}/backoffice/expenses/${id}`, method: "DELETE" });

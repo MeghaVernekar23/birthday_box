@@ -1155,3 +1155,81 @@
   .rev-chip { flex: 1 1 100%; }
 }
 
+
+/* ===== Profit & expenses chart ===== */
+.pc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.pc-head h6 { margin-bottom: 0; }
+.pc-link { font-size: 0.82rem; font-weight: 600; color: #d6197f; text-decoration: none; white-space: nowrap; }
+.pc-link:hover { text-decoration: underline; }
+.pc-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.pc-stat { background: #f8f9ff; border-radius: 10px; padding: 10px 14px; min-width: 0; }
+.pc-stat span { display: block; font-size: 0.76rem; color: #6c757d; font-weight: 500; }
+.pc-stat strong { display: block; font-size: 1.2rem; color: #1b1464; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pc-neg { color: #dc2626 !important; }
+.pc-note { margin: 6px 0 0; font-size: 0.76rem; color: #6c757d; }
+.pc-tip { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); min-width: 190px; }
+.pc-tip-title { font-weight: 600; color: #1b1464; margin-bottom: 6px; }
+.pc-tip-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; color: #444; }
+.pc-swatch { width: 10px; height: 10px; border-radius: 2px; flex: 0 0 auto; }
+.pc-tip-name { flex: 1 1 auto; }
+.pc-tip-val { font-variant-numeric: tabular-nums; color: #191919; }
+.pc-tip-val--bold { font-weight: 700; }
+
+@media (max-width: 1024px) {
+  /* Odd card out spans the row instead of leaving a gap */
+  .analytics-charts-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .analytics-charts-grid > :last-child:nth-child(odd) { grid-column: auto; }
+  .pc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pc-stats .pc-stat:first-child { grid-column: 1 / -1; }
+  .pc-stat { padding: 8px 10px; }
+  .pc-stat strong { font-size: 1.05rem; }
+}
+@media (max-width: 480px) {
+  .pc-head { margin-bottom: 10px; }
+  .pc-head h6 { margin-bottom: 0; }
+  .pc-link { font-size: 0.76rem; }
+}
+
+/* Finance row: profit chart + expense donut side by side on wide screens */
+.pc-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; }
+.pc-grid > .analytics-card { min-width: 0; }
+@media (max-width: 1200px) { .pc-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ===== Booking pace & package revenue ===== */
+.bc-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.bc-stat { background: #f8f9ff; border-radius: 10px; padding: 10px 14px; min-width: 0; }
+.bc-stat span { display: block; font-size: 0.76rem; color: #6c757d; font-weight: 500; }
+.bc-stat strong { display: block; font-size: 1.5rem; color: #1b1464; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.bc-stat small { display: block; font-size: 0.76rem; color: #6c757d; }
+.bc-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.bc-panel { min-width: 0; }
+.bc-panel-title { font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px; }
+.bc-key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.74rem; color: #555; margin-top: 2px; }
+.bc-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.bc-note { margin: 10px 0 0; font-size: 0.74rem; color: #6c757d; }
+.bc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.bc-head h6 { margin-bottom: 0; }
+.bc-select {
+  font-size: 0.82rem; padding: 5px 10px; border: 1.5px solid #e2e8f0; border-radius: 8px; background: #f8fafc;
+  color: #1e293b; font-family: inherit; max-width: 100%;
+}
+.bc-select:focus { outline: none; border-color: #3d38a8; }
+.bc-sub { font-size: 0.8rem; color: #6c757d; margin: 4px 0 10px; }
+.bc-empty { color: #888; font-size: 13px; margin: 8px 0; }
+.bc-tip { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 9px 12px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.08); min-width: 170px; }
+.bc-tip-title { font-weight: 600; color: #1b1464; margin-bottom: 5px; }
+.bc-tip-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; color: #444; }
+.bc-swatch { width: 10px; height: 10px; border-radius: 2px; flex: 0 0 auto; }
+.bc-tip-name { flex: 1 1 auto; }
+.bc-tip-val { font-variant-numeric: tabular-nums; color: #191919; }
+.bc-bold { font-weight: 700; }
+
+@media (max-width: 900px) { .bc-two { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+@media (max-width: 480px) {
+  .bc-stats { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .bc-stat { padding: 8px 12px; }
+  .bc-stat strong { font-size: 1.25rem; }
+  .bc-select { font-size: 16px; padding: 4px 8px; } /* iOS zooms into smaller inputs */
+}

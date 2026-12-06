@@ -1,19 +1,15 @@
 import React, { useEffect, useState, useMemo } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell, Legend, LineChart, Line, LabelList
+  Cell, Legend, LabelList
 } from "recharts";
 import { fetchBookingsByFilter } from "../services/bookingServices";
+import { canUseBackoffice } from "../services/backofficeService";
+import FinanceSection from "./ProfitChart";
+import { BookingPace, PackageRevenueByHour } from "./BookingCharts";
 import "../css/Dashboard.css";
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-
-const STATUS_COLORS = {
-  confirmed: "#2bba8f",
-  pending: "#f7941d",
-  cancelled: "#f05537",
-  unconfirmed: "#9ca3af",
-};
 
 const BAR_COLORS = ["#3d38a8","#e91e8c","#2bba8f","#f7941d","#f05537","#a9a6e6"];
 
@@ -76,15 +72,6 @@ function getNoBookingDaysData(bookings) {
   return rows;
 }
 
-function getStatusData(bookings) {
-  const counts = {};
-  bookings.forEach((b) => {
-    const s = (b.status || "unknown").toLowerCase();
-    counts[s] = (counts[s] || 0) + 1;
-  });
-  return Object.entries(counts).map(([name, value]) => ({ name, value }));
-}
-
 function getCelebrationData(bookings) {
   bookings = bookings.filter((b) => !isCancelled(b));
   const counts = {};
@@ -127,23 +114,6 @@ function getPackageData(bookings) {
     .slice(0, 6);
 }
 
-function getPackageRevenueData(bookings) {
-  const now = new Date();
-  const thisYear = now.getFullYear();
-  const thisMonth = now.getMonth();
-  const data = {};
-  bookings.forEach((b) => {
-    if (!b.event_date) return;
-    const [y, m] = b.event_date.split("-").map(Number);
-    if (y !== thisYear || m - 1 !== thisMonth || isCancelled(b)) return;
-    const pkg = b.package_name || "Unknown";
-    if (!data[pkg]) data[pkg] = { name: pkg, revenue: 0, count: 0 };
-    data[pkg].revenue += bookingTotal(b);
-    data[pkg].count += 1;
-  });
-  return Object.values(data).sort((a, b) => b.revenue - a.revenue);
-}
-
 function getThisMonthRevenue(bookings) {
   const now = new Date();
   const thisYear = now.getFullYear();
@@ -181,45 +151,18 @@ function getMonthlyRevenueData(bookings) {
   return Object.values(rows);
 }
 
-function getDailyComparisonData(bookings) {
-  bookings = bookings.filter((b) => !isCancelled(b));
-  const now = new Date();
-  const todayDay = now.getDate();
-
-  // Build list of months to compare: this month + 3 prior
-  const months = Array.from({ length: 4 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    return { year: d.getFullYear(), month: d.getMonth(), label: MONTHS[d.getMonth()] };
-  });
-
-  // Per-day counts keyed by label
-  const counts = {};
-  months.forEach(({ label }) => {
-    counts[label] = {};
-    for (let d = 1; d <= todayDay; d++) counts[label][d] = 0;
-  });
-
-  bookings.forEach((b) => {
-    if (!b.created_at) return;
-    // Exclude migrated historical bookings where event already passed before booking was entered.
-    if (b.event_date && b.created_at) {
-      const createdDay = b.created_at.split("T")[0];
-      if (b.event_date < createdDay) return;
-    }
-    const date = new Date(b.created_at);
-    const y = date.getFullYear();
-    const mo = date.getMonth();
-    const day = date.getDate();
-    if (day > todayDay) return;
-    const match = months.find((m) => m.year === y && m.month === mo);
-    if (match) counts[match.label][day] = (counts[match.label][day] || 0) + 1;
-  });
-
-  return Array.from({ length: todayDay }, (_, i) => {
-    const row = { day: i + 1 };
-    months.forEach(({ label }) => { row[label] = counts[label][i + 1] || 0; });
-    return row;
-  });
+// One-line, title-cased category label for horizontal bar charts; long names are
+// cut with an ellipsis (the full name is in the tooltip) so labels never overlap.
+const titleCase = (t) => String(t).toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+function CategoryTick({ x, y, payload, max = 14 }) {
+  const full = titleCase(payload.value);
+  const text = full.length > max ? `${full.slice(0, max - 1).trimEnd()}…` : full;
+  return (
+    <text x={x} y={y} dy={4} textAnchor="end" fontSize={11} fill="#555">
+      <title>{full}</title>
+      {text}
+    </text>
+  );
 }
 
 function formatCurrency(val) {
@@ -252,12 +195,9 @@ const AnalyticsSection = () => {
 
   const monthlyData = useMemo(() => getMonthlyData(bookings), [bookings]);
   const noBookingDaysData = useMemo(() => getNoBookingDaysData(bookings), [bookings]);
-  const statusData = useMemo(() => getStatusData(bookings), [bookings]);
   const celebrationData = useMemo(() => getCelebrationData(bookings), [bookings]);
   const packageData = useMemo(() => getPackageData(bookings), [bookings]);
   const referralData = useMemo(() => getReferralData(bookings), [bookings]);
-  const dailyComparisonData = useMemo(() => getDailyComparisonData(bookings), [bookings]);
-  const packageRevenueData = useMemo(() => getPackageRevenueData(bookings), [bookings]);
   const thisMonthRevenue = useMemo(() => getThisMonthRevenue(bookings), [bookings]);
   const monthlyRevenueData = useMemo(() => getMonthlyRevenueData(bookings), [bookings]);
   const revenuePackageNames = useMemo(
@@ -266,11 +206,6 @@ const AnalyticsSection = () => {
   );
 
   const now = new Date();
-  const comparisonMonths = Array.from({ length: 4 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    return MONTHS[d.getMonth()];
-  });
-
   const { totalBilled, totalCollected } = useMemo(
     () =>
       bookings.filter((b) => !isCancelled(b)).reduce(
@@ -330,6 +265,9 @@ const AnalyticsSection = () => {
         </ResponsiveContainer>
       </div>
 
+      {/* Bookings taken this month vs earlier months, and this month's celebrations per day */}
+      <BookingPace bookings={bookings} isMobile={isMobile} />
+
       {/* Days With No Bookings */}
       <div className="analytics-card">
         <h6>Days With No Bookings <span style={{ fontSize: 11, color: "#888", fontWeight: 400 }}>(days so far with not a single booking)</span></h6>
@@ -384,6 +322,9 @@ const AnalyticsSection = () => {
           </div>
         </div>
       </div>
+
+      {/* Profit & expenses (backoffice users only: profit figures are private) */}
+      {canUseBackoffice() && <FinanceSection isMobile={isMobile} />}
 
       {/* Overall Monthly Revenue */}
       <div className="analytics-card">
@@ -546,85 +487,11 @@ const AnalyticsSection = () => {
         </div>
       )}
 
-      {/* Month-over-Month Daily Comparison */}
-      <div className="analytics-card">
-        <h6>Daily Bookings — Last 4 Months</h6>
-        <div className="analytics-month-summary">
-          {comparisonMonths.map((mon, i) => {
-            const total = dailyComparisonData.reduce((s, row) => s + (row[mon] || 0), 0);
-            const colors = ["#3d38a8", "#f7941d", "#2bba8f", "#e91e8c"];
-            return (
-              <div key={mon} className="analytics-month-badge" style={{ borderLeft: `3px solid ${colors[i]}` }}>
-                <span style={{ color: "#666" }}>{mon} (till {now.getDate()}th): </span>
-                <strong style={{ color: colors[i] }}>{total} booking{total !== 1 ? "s" : ""}</strong>
-              </div>
-            );
-          })}
-        </div>
-        <ResponsiveContainer width="100%" height={260}>
-          <LineChart data={dailyComparisonData} margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="day" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={isMobile ? 14 : 5} label={{ value: "Day of Month", position: "insideBottom", offset: -2, fontSize: 11 }} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-            <Tooltip />
-            <Legend verticalAlign="top" />
-            <Line type="monotone" dataKey={comparisonMonths[0]} stroke="#3d38a8" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-            <Line type="monotone" dataKey={comparisonMonths[1]} stroke="#f7941d" strokeWidth={2} dot={false} activeDot={{ r: 4 }} strokeDasharray="5 5" />
-            <Line type="monotone" dataKey={comparisonMonths[2]} stroke="#2bba8f" strokeWidth={2} dot={false} activeDot={{ r: 4 }} strokeDasharray="4 4" />
-            <Line type="monotone" dataKey={comparisonMonths[3]} stroke="#e91e8c" strokeWidth={2} dot={false} activeDot={{ r: 4 }} strokeDasharray="2 4" />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
+      {/* Package revenue for a month, split by hour */}
+      <PackageRevenueByHour bookings={bookings} isMobile={isMobile} />
 
-      {/* Package Revenue This Month */}
-      <div className="analytics-card">
-        <h6>Package Revenue — {MONTHS[now.getMonth()]} {now.getFullYear()}</h6>
-        <ResponsiveContainer width="100%" height={260}>
-          <BarChart data={packageRevenueData} margin={{ top: 4, right: 16, left: 8, bottom: 40 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="name" tick={{ fontSize: 11 }} angle={-25} textAnchor="end" interval={0} />
-            <YAxis tickFormatter={formatCurrency} tick={{ fontSize: 11 }} />
-            <Tooltip formatter={(val, name, props) => [`₹${val.toLocaleString("en-IN")} (${props.payload.count} booking${props.payload.count !== 1 ? "s" : ""})`, "Revenue"]} />
-            <Bar dataKey="revenue" name="Revenue" radius={[4, 4, 0, 0]}>
-              {packageRevenueData.map((entry, i) => (
-                <Cell key={entry.name} fill={BAR_COLORS[i % BAR_COLORS.length]} />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-
-      {/* Bottom row: Status + Celebrations + Packages */}
+      {/* Bottom row: Celebrations + Packages + Referrals */}
       <div className="analytics-charts-grid">
-        {/* Booking Status Donut */}
-        <div className="analytics-card">
-          <h6>Booking Status</h6>
-          <ResponsiveContainer width="100%" height={220}>
-            <PieChart>
-              <Pie
-                data={statusData}
-                cx="50%"
-                cy="45%"
-                innerRadius={50}
-                outerRadius={80}
-                paddingAngle={3}
-                dataKey="value"
-              >
-                {statusData.map((entry, i) => (
-                  <Cell
-                    key={entry.name}
-                    fill={STATUS_COLORS[entry.name] || BAR_COLORS[i % BAR_COLORS.length]}
-                  />
-                ))}
-              </Pie>
-              <Legend
-                formatter={(value) => value.charAt(0).toUpperCase() + value.slice(1)}
-              />
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-
         {/* Top Celebrations */}
         <div className="analytics-card">
           <h6>Top Celebrations</h6>
@@ -636,7 +503,7 @@ const AnalyticsSection = () => {
             >
               <CartesianGrid strokeDasharray="3 3" horizontal={false} />
               <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-              <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={90} />
+              <YAxis type="category" dataKey="name" tick={<CategoryTick />} width={100} interval={0} />
               <Tooltip />
               <Bar dataKey="count" name="Bookings" radius={[0, 4, 4, 0]}>
                 {celebrationData.map((entry, i) => (
@@ -658,7 +525,7 @@ const AnalyticsSection = () => {
             >
               <CartesianGrid strokeDasharray="3 3" horizontal={false} />
               <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-              <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={90} />
+              <YAxis type="category" dataKey="name" tick={<CategoryTick />} width={100} interval={0} />
               <Tooltip />
               <Bar dataKey="count" name="Bookings" radius={[0, 4, 4, 0]}>
                 {packageData.map((entry, i) => (
@@ -678,17 +545,18 @@ const AnalyticsSection = () => {
             <ResponsiveContainer width="100%" height={220}>
               <BarChart
                 data={referralData}
-                margin={{ top: 4, right: 24, left: 8, bottom: 4 }}
+                layout="vertical"
+                margin={{ top: 4, right: 32, left: 8, bottom: 4 }}
               >
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                <YAxis type="category" dataKey="name" tick={<CategoryTick />} width={100} interval={0} />
                 <Tooltip />
-                <Bar dataKey="count" name="Customers" radius={[4, 4, 0, 0]}>
+                <Bar dataKey="count" name="Customers" radius={[0, 4, 4, 0]}>
                   {referralData.map((entry, i) => (
                     <Cell key={entry.name} fill={BAR_COLORS[i % BAR_COLORS.length]} />
                   ))}
-                  <LabelList dataKey="count" position="top" style={{ fontSize: 12, fontWeight: 600 }} />
+                  <LabelList dataKey="count" position="right" style={{ fontSize: 11, fontWeight: 600, fill: "#555" }} />
                 </Bar>
               </BarChart>
             </ResponsiveContainer>

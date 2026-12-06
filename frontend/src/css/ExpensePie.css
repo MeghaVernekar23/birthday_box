@@ -1,0 +1,33 @@
+/* Expense donut + list (dashboard and backoffice) */
+.xp { display: grid; grid-template-columns: minmax(150px, 200px) minmax(0, 1fr); gap: 16px 20px; align-items: center; }
+.xp-chart { position: relative; width: 100%; aspect-ratio: 1 / 1; max-width: 200px; justify-self: center; }
+.xp-center {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; pointer-events: none; padding: 0 22%;
+}
+.xp-center span { font-size: 0.72rem; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-center strong { font-size: 1.15rem; color: #1e293b; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.xp-center small { font-size: 0.75rem; color: #64748b; }
+
+.xp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
+.xp-row { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 8px; border-bottom: 1px solid #f1f5f9; }
+.xp-row--active { background: #f8fafc; }
+.xp-row--total { border-bottom: none; border-top: 1.5px solid #e2e8f0; margin-top: 2px; font-weight: 700; color: #1e293b; }
+.xp-swatch { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto; }
+.xp-name { flex: 1 1 auto; min-width: 0; font-size: 0.88rem; color: #1e293b; font-weight: 600; overflow-wrap: anywhere; }
+.xp-name small { display: block; font-size: 0.72rem; color: #94a3b8; font-weight: 500; }
+.xp-amt { text-align: right; font-size: 0.88rem; color: #1e293b; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xp-amt small { display: block; font-size: 0.72rem; color: #64748b; }
+.xp-note { grid-column: 1 / -1; margin: 0; font-size: 0.8rem; color: #64748b; }
+.xp-note strong { color: #1e293b; }
+.xp-empty { padding: 18px 0; text-align: center; color: #64748b; font-size: 0.88rem; }
+.xp-empty p { margin: 0 0 8px; }
+
+/* Lay out by the card's own width, not the screen's: the dashboard card is
+   narrow on wide screens, so the list goes under the donut there too. */
+.xp-wrap { container-type: inline-size; }
+@container (max-width: 460px) {
+  .xp { grid-template-columns: minmax(0, 1fr); }
+  .xp-chart { max-width: 190px; }
+}

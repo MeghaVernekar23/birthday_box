@@ -17,7 +17,12 @@ import {
   fetchBookingProfits,
   setLineDiscount,
   clearLineDiscount,
+  fetchFinance,
+  addExpense,
+  updateExpense,
+  deleteExpense,
 } from "../services/backofficeService";
+import ExpensePie from "../components/ExpensePie";
 import "../css/Backoffice.css";
 
 // Losses show as "−₹399".
@@ -568,8 +573,285 @@ function BookingsTab({ data, onMonthChange, onChanged, loading }) {
   );
 }
 
+// ---- Month summary & expenses ----------------------------------------------
+const EXPENSE_SUGGESTIONS = ["Rent", "Electricity", "Salaries", "Internet", "Maintenance", "Decor supplies"];
+const emptyExpense = (month) => ({ name: "", amount: "", kind: "fixed", start_month: month, end_month: "" });
+const addMonths = (m, n) => {
+  const [y, mo] = m.split("-").map(Number);
+  const d = new Date(y, mo - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+const shortMonth = (m) => {
+  const [y, mo] = (m || "").split("-").map(Number);
+  return y ? new Date(y, mo - 1, 1).toLocaleString("en-IN", { month: "short", year: "numeric" }) : "";
+};
+const expenseWhen = (e) =>
+  e.kind === "one_off"
+    ? "This month only"
+    : `Every month · from ${shortMonth(e.start_month)}${e.end_month ? ` to ${shortMonth(e.end_month)}` : ""}`;
+
+function MonthTab() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [form, setForm] = useState(null); // null until the first load gives the month
+  const [editingId, setEditingId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+
+  const load = async (m) => {
+    setLoading(true);
+    try {
+      const d = await fetchFinance(m);
+      setData(d);
+      return d;
+    } catch (err) {
+      notify.error(readError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load().then((d) => d && setForm(emptyExpense(d.month)));
+  }, []);
+
+  if (!data || !form) return <div className="bo-card bo-empty">Loading…</div>;
+
+  const s = data.summary;
+  const months = data.months;
+  const idx = months.findIndex((r) => r.month === data.month);
+  const reset = (m = data.month) => { setForm(emptyExpense(m)); setEditingId(null); };
+  const go = (m) => { reset(m); load(m); };
+
+  // Months offered for "from" / "to": every month in the table plus the next year.
+  const monthOptions = [...new Set([
+    ...months.map((r) => r.month),
+    ...Array.from({ length: 12 }, (_, i) => addMonths(data.month, i + 1)),
+  ])].sort().reverse();
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const name = form.name.trim();
+    const amount = Number(form.amount);
+    if (!name) return notify.warning("Enter what the expense is for.");
+    if (!(amount > 0)) return notify.warning("Enter an amount greater than 0.");
+    const fixed = form.kind === "fixed";
+    if (fixed && form.end_month && form.end_month < form.start_month)
+      return notify.warning("The last month can't be before the first month.");
+    const body = {
+      name, amount, kind: form.kind,
+      start_month: fixed ? form.start_month : data.month,
+      end_month: fixed ? form.end_month || null : null,
+    };
+    setSaving(true);
+    try {
+      if (editingId) await updateExpense(editingId, body);
+      else await addExpense(body);
+      notify.success(editingId ? "Expense updated." : "Expense added.");
+      reset();
+      await load(data.month);
+    } catch (err) {
+      notify.error(readError(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const edit = (x) => {
+    setEditingId(x.expense_id);
+    setForm({ name: x.name, amount: String(x.amount), kind: x.kind, start_month: x.start_month, end_month: x.end_month || "" });
+  };
+
+  const remove = async (x) => {
+    const message = x.kind === "fixed"
+      ? `Delete "${x.name}"? It's removed from every month it was counted in. To stop it from a month onwards, edit it and set the last month instead.`
+      : `Delete "${x.name}"?`;
+    if (!await confirmDialog({ message, title: "Delete expense?", confirmText: "Delete", tone: "danger" })) return;
+    try {
+      await deleteExpense(x.expense_id);
+      if (editingId === x.expense_id) reset();
+      await load(data.month);
+    } catch (err) {
+      notify.error(readError(err));
+    }
+  };
+
+  return (
+    <>
+      <div className="bo-card bo-monthbar">
+        <div className="bo-month-picker">
+          <button type="button" className="bo-month-step" aria-label="Previous month"
+            disabled={idx < 0 || idx >= months.length - 1} onClick={() => go(months[idx + 1].month)}>
+            <ChevronLeft size={16} />
+          </button>
+          <select className="bo-month-select" value={data.month} aria-label="Month" onChange={(e) => go(e.target.value)}>
+            {months.map((r) => <option key={r.month} value={r.month}>{monthLabel(r.month)}</option>)}
+          </select>
+          <button type="button" className="bo-month-step" aria-label="Next month"
+            disabled={idx <= 0} onClick={() => go(months[idx - 1].month)}>
+            <ChevronRight size={16} />
+          </button>
+          {loading && <span className="bo-muted">Loading…</span>}
+        </div>
+        <div className="bo-stats">
+          <div className="bo-stat"><span>Revenue</span><strong>{inr(s.amount)}</strong>
+            <small>{s.bookings} booking{s.bookings === 1 ? "" : "s"}</small></div>
+          <div className="bo-stat"><span>Booking profit</span><strong className={lossClass(s.profit)}>{inr(s.profit)}</strong>
+            <small>{pct(pctOf(s.profit, s.amount))} of revenue</small></div>
+          <div className="bo-stat"><span>Expenses</span><strong>{inr(s.expenses)}</strong>
+            <small>{inr(s.fixed_expenses)} fixed · {inr(s.other_expenses)} other</small></div>
+          <div className={`bo-stat bo-stat--net${s.net_profit < 0 ? " bo-stat--loss" : ""}`}>
+            <span>Net profit</span><strong>{inr(s.net_profit)}</strong>
+            <small>{pct(s.net_percent)} of revenue</small></div>
+        </div>
+      </div>
+
+      <form className="bo-card bo-form" onSubmit={submit}>
+        <h2 className="bo-card-title">{editingId ? "Edit expense" : `Add expense · ${monthLabel(data.month)}`}</h2>
+        <div className="bo-form-row bo-form-row--expense">
+          <label className="bo-field bo-field--item">
+            <span>Expense</span>
+            <input list="bo-expense-names" placeholder="e.g. Rent" value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <datalist id="bo-expense-names">
+              {EXPENSE_SUGGESTIONS.map((n) => <option key={n} value={n} />)}
+            </datalist>
+          </label>
+          <label className="bo-field">
+            <span>Amount (₹)</span>
+            <input type="number" min="0" step="any" inputMode="decimal" placeholder="25000" value={form.amount}
+              onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+          </label>
+          <label className="bo-field">
+            <span>Repeats</span>
+            <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+              <option value="fixed">Every month</option>
+              <option value="one_off">This month only</option>
+            </select>
+          </label>
+          {form.kind === "fixed" && (
+            <>
+              <label className="bo-field">
+                <span>From</span>
+                <select value={form.start_month} onChange={(e) => setForm({ ...form, start_month: e.target.value })}>
+                  {monthOptions.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+                </select>
+              </label>
+              <label className="bo-field">
+                <span>Until</span>
+                <select value={form.end_month} onChange={(e) => setForm({ ...form, end_month: e.target.value })}>
+                  <option value="">Ongoing</option>
+                  {monthOptions.filter((m) => m >= form.start_month).map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+          <div className="bo-form-actions">
+            {editingId && <button type="button" className="bo-btn bo-btn--ghost" onClick={() => reset()}>Cancel</button>}
+            <button className="bo-btn" disabled={saving}>{saving ? "Saving…" : editingId ? "Save" : "Add expense"}</button>
+          </div>
+        </div>
+        <p className="bo-hint">
+          Fixed expenses like rent are counted in every month from the "From" month on. If rent changes,
+          set "Until" on the old one and add the new amount from the month it changes.
+        </p>
+      </form>
+
+      <div className="bo-card">
+        <h2 className="bo-card-title">Where {monthLabel(data.month)}'s expenses go</h2>
+        <ExpensePie expenses={data.expenses} revenue={s.amount} monthLabel={monthLabel(data.month)} />
+      </div>
+
+      <div className="bo-card">
+        <h2 className="bo-card-title">Expenses in {monthLabel(data.month)}</h2>
+        <table className="bo-table bo-stack bo-table--expenses">
+          <thead>
+            <tr><th>Expense</th><th>Repeats</th><th className="num">Amount</th><th></th></tr>
+          </thead>
+          <tbody>
+            {data.expenses.length === 0 ? (
+              <tr><td colSpan={4} className="bo-empty">No expenses for this month yet. Add rent or other costs above.</td></tr>
+            ) : data.expenses.map((x) => (
+              <tr key={x.expense_id}>
+                <td className="bo-cell-title" data-label="Expense">{x.name}</td>
+                <td data-label="Repeats"><span className="bo-muted">{expenseWhen(x)}</span></td>
+                <td className="num" data-label="Amount">{inr(x.amount)}</td>
+                <td className="bo-row-actions bo-cell-full">
+                  <button className="bo-link" onClick={() => edit(x)}>Edit</button>
+                  <button className="bo-link bo-link--danger" onClick={() => remove(x)}>Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          {data.expenses.length > 0 && (
+            <tfoot>
+              <tr>
+                <td colSpan={2} className="bo-cell-title">Total expenses</td>
+                <td className="num" data-label="Amount">{inr(s.expenses)}</td>
+                <td className="bo-hide-sm"></td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+
+      <div className="bo-card">
+        <h2 className="bo-card-title">All months</h2>
+        <table className="bo-table bo-stack bo-table--months">
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th className="num">Bookings</th>
+              <th className="num">Revenue</th>
+              <th className="num">Booking profit</th>
+              <th className="num">Expenses</th>
+              <th className="num">Net profit</th>
+              <th className="num">Net %</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(showAll ? months : months.slice(0, 12)).map((r) => (
+              <tr key={r.month} tabIndex={0}
+                className={`bo-row-click${r.month === data.month ? " bo-row-current" : ""}`}
+                onClick={() => go(r.month)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(r.month))}>
+                <td className="bo-cell-title" data-label="Month">{monthLabel(r.month)}</td>
+                <td className="num" data-label="Bookings">{r.bookings}</td>
+                <td className="num" data-label="Revenue">{inr(r.amount)}</td>
+                <td className={`num ${lossClass(r.profit)}`} data-label="Booking profit">{inr(r.profit)}</td>
+                <td className="num" data-label="Expenses">{r.expenses ? inr(r.expenses) : <span className="bo-muted">—</span>}</td>
+                <td className={`num bo-strong ${lossClass(r.net_profit)}`} data-label="Net profit">{inr(r.net_profit)}</td>
+                <td className="num" data-label="Net %">{pill(r.net_percent)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td className="bo-cell-title">All months</td>
+              <td className="num" data-label="Bookings">{data.overall.bookings}</td>
+              <td className="num" data-label="Revenue">{inr(data.overall.amount)}</td>
+              <td className={`num ${lossClass(data.overall.profit)}`} data-label="Booking profit">{inr(data.overall.profit)}</td>
+              <td className="num" data-label="Expenses">{inr(data.overall.expenses)}</td>
+              <td className={`num bo-strong ${lossClass(data.overall.net_profit)}`} data-label="Net profit">{inr(data.overall.net_profit)}</td>
+              <td className="num" data-label="Net %">{pill(data.overall.net_percent)}</td>
+            </tr>
+          </tfoot>
+        </table>
+        {months.length > 12 && (
+          <button type="button" className="bo-more" onClick={() => setShowAll(!showAll)}>
+            {showAll ? "Show last 12 months" : `Show all ${months.length} months`}
+          </button>
+        )}
+        <p className="bo-hint">
+          Net profit = profit from that month's active bookings − that month's expenses. Tap a month to open it above.
+        </p>
+      </div>
+    </>
+  );
+}
+
 const Backoffice = () => {
-  const [tab, setTab] = useState("items");
+  const [tab, setTab] = useState("month");
   const [items, setItems] = useState([]);
   const [bookingData, setBookingData] = useState(null);
   const [packages, setPackages] = useState([]);
@@ -622,6 +904,10 @@ const Backoffice = () => {
       </header>
 
       <div className="bo-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "month"}
+          className={`bo-tab${tab === "month" ? " bo-tab--active" : ""}`} onClick={() => setTab("month")}>
+          This month
+        </button>
         <button role="tab" aria-selected={tab === "items"}
           className={`bo-tab${tab === "items" ? " bo-tab--active" : ""}`} onClick={() => setTab("items")}>
           Items &amp; margins
@@ -632,12 +918,12 @@ const Backoffice = () => {
         </button>
       </div>
 
-      {tab === "items"
-        ? <ItemsTab items={items} reload={reload} otherPackages={packages} />
-        : <BookingsTab data={bookingData} onMonthChange={changeMonth} loading={loadingMonth}
+      {tab === "month" && <MonthTab />}
+      {tab === "items" && <ItemsTab items={items} reload={reload} otherPackages={packages} />}
+      {tab === "bookings" && <BookingsTab data={bookingData} onMonthChange={changeMonth} loading={loadingMonth}
             onChanged={async () => setBookingData(await fetchBookingProfits(bookingData?.month))} />}
 
-      {bookingData && (
+      {tab !== "month" && bookingData && (
         <div className="bo-total">
           <div>
             <div className="bo-total-label">Total profit · {monthLabel(bookingData.month)}</div>

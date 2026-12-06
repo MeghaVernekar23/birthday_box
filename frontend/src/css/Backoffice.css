@@ -18,7 +18,8 @@
 .bo-card-title { font-size: 1rem; font-weight: 700; color: #1e293b; margin: 0 0 0.85rem; }
 
 .bo-form-row { display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: flex-end; }
-.bo-field { display: flex; flex-direction: column; gap: 0.3rem; flex: 1 1 140px; margin: 0; }
+.bo-field { display: flex; flex-direction: column; gap: 0.3rem; flex: 1 1 140px; margin: 0; min-width: 0; }
+.bo-field select, .bo-field input { width: 100%; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .bo-field--item { flex: 2 1 240px; }
 .bo-field > span {
   font-size: 0.72rem; font-weight: 600; color: #475569; text-transform: uppercase; letter-spacing: 0.05em;
@@ -276,3 +277,43 @@
 /* Selling below cost */
 .bo-table td.bo-loss, .bo-sum-grid strong.bo-loss { color: #dc2626; font-weight: 700; }
 .bo-pill--loss { background: #fee2e2; color: #b91c1c; }
+
+/* Month summary & expenses */
+.bo-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
+.bo-stat {
+  display: flex; flex-direction: column; gap: 0.15rem;
+  border: 1.5px solid #e2e8f0; border-radius: 12px; padding: 0.8rem 0.95rem; min-width: 0;
+}
+.bo-stat > span { font-size: 0.72rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; }
+.bo-stat > strong { font-size: 1.3rem; color: #1e293b; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.bo-stat > strong.bo-loss { color: #dc2626; }
+.bo-stat > small { font-size: 0.76rem; color: #64748b; }
+.bo-stat--net { border-color: #bbf7d0; background: #f0fdf4; }
+.bo-stat--net > strong { color: #15803d; }
+.bo-stat--loss { border-color: #fecaca; background: #fef2f2; }
+.bo-stat--loss > strong { color: #dc2626; }
+.bo-strong { font-weight: 700; }
+.bo-table--months > tbody > tr.bo-row-current > td { background: #fdf2f8; }
+.bo-table--months > tbody > tr.bo-row-current > td.bo-cell-title { box-shadow: inset 3px 0 0 #d6197f; }
+
+@media (max-width: 768px) {
+  .bo-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .bo-stat { padding: 0.65rem 0.75rem; }
+  .bo-stat > strong { font-size: 1.1rem; }
+
+  /* Expense form: name full width, then pairs side by side */
+  .bo-form-row--expense > .bo-field:not(.bo-field--item) { flex: 1 1 calc(50% - 0.35rem); min-width: 0; }
+
+  .bo-table--expenses > tbody > tr, .bo-table--expenses > tfoot > tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bo-table--expenses .bo-row-actions { display: flex !important; gap: 0.5rem; text-align: left; padding-top: 0.25rem !important; border-top: 1px solid #f1f5f9 !important; }
+  .bo-table--expenses .bo-row-actions .bo-link { flex: 1; padding: 0.45rem; border-radius: 8px; background: #fdf2f8; }
+  .bo-table--expenses .bo-row-actions .bo-link--danger { background: #fef2f2; }
+
+  .bo-table--months > tbody > tr, .bo-table--months > tfoot > tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bo-table--months > tbody > tr.bo-row-current { border-color: #d6197f; }
+  .bo-table--months > tbody > tr.bo-row-current > td { background: transparent; }
+  .bo-table--months > tbody > tr.bo-row-current > td.bo-cell-title { box-shadow: none; color: #9d174d; }
+}
+
+.bo-more { display: block; width: 100%; margin-top: 0.6rem; padding: 0.55rem; border: 1.5px dashed #e2e8f0; border-radius: 10px; background: #fff; color: #9d174d; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
+.bo-more:hover { border-color: #d6197f; background: #fdf2f8; }

@@ -25,7 +25,7 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from db.models.sqlalchemy_models import BackofficeItem, BackofficeLineOverride, Booking, Customer, Packages
+from db.models.sqlalchemy_models import BackofficeExpense, BackofficeItem, BackofficeLineOverride, Booking, Customer, Packages
 from services.booking_status_service import is_active
 from utils.db_utils import get_user_by_username
 
@@ -223,12 +223,8 @@ def _totals(bookings: list[dict]) -> dict:
     }
 
 
-def booking_profits(db: Session, month: str | None = None) -> dict:
-    """Profit per active booking for one month ("YYYY-MM"), plus overall totals.
-
-    With no month given, the current month is used. Only that month's bookings
-    are returned; "overall" covers every active booking.
-    """
+def _all_bookings(db: Session) -> list[dict]:
+    """Every active booking with its amount, profit and per-line breakdown, newest first."""
     items = db.query(BackofficeItem).all()
     overrides = {(o.booking_id, o.line_key): o for o in db.query(BackofficeLineOverride).all()}
     rows = (
@@ -313,6 +309,16 @@ def booking_profits(db: Session, month: str | None = None) -> dict:
             "lines": lines,
         })
 
+    return bookings
+
+
+def booking_profits(db: Session, month: str | None = None) -> dict:
+    """Profit per active booking for one month ("YYYY-MM"), plus overall totals.
+
+    With no month given, the current month is used. Only that month's bookings
+    are returned; "overall" covers every active booking.
+    """
+    bookings = _all_bookings(db)
     if not month:
         month = date.today().strftime("%Y-%m")
 
@@ -331,4 +337,139 @@ def booking_profits(db: Session, month: str | None = None) -> dict:
         "bookings": in_month,
         "month_totals": _totals(in_month),
         "overall_totals": _totals(bookings),
+    }
+
+
+# ---- Expenses ---------------------------------------------------------------
+# Fixed expenses (rent...) count in every month from start_month through end_month
+# (NULL = ongoing); one-off expenses count only in start_month. Net profit for a
+# month = profit from that month's bookings - that month's expenses.
+
+FIXED, ONE_OFF = "fixed", "one_off"
+
+
+def _this_month() -> str:
+    return date.today().strftime("%Y-%m")
+
+
+def expense_to_dict(e: BackofficeExpense) -> dict:
+    return {
+        "expense_id": e.expense_id,
+        "name": e.name,
+        "amount": e.amount,
+        "kind": e.kind,
+        "start_month": e.start_month,
+        "end_month": e.end_month,
+    }
+
+
+def _applies(e: BackofficeExpense, month: str) -> bool:
+    if e.kind == ONE_OFF:
+        return e.start_month == month
+    return e.start_month <= month and (e.end_month is None or month <= e.end_month)
+
+
+def _check_expense(kind: str, start_month: str, end_month: str | None) -> None:
+    if kind not in (FIXED, ONE_OFF):
+        raise ValueError("Type must be fixed or one-off.")
+    if end_month and end_month < start_month:
+        raise ValueError("The end month can't be before the start month.")
+
+
+def add_expense(db: Session, name: str, amount: float, kind: str, start_month: str,
+                end_month: str | None) -> dict:
+    _check_expense(kind, start_month, end_month)
+    e = BackofficeExpense(name=name, amount=amount, kind=kind, start_month=start_month,
+                          end_month=end_month if kind == FIXED else None)
+    db.add(e)
+    db.commit()
+    db.refresh(e)
+    return expense_to_dict(e)
+
+
+def update_expense(db: Session, expense_id: int, name: str, amount: float, kind: str,
+                   start_month: str, end_month: str | None) -> dict | None:
+    e = db.get(BackofficeExpense, expense_id)
+    if not e:
+        return None
+    _check_expense(kind, start_month, end_month)
+    e.name, e.amount, e.kind, e.start_month = name, amount, kind, start_month
+    e.end_month = end_month if kind == FIXED else None
+    db.commit()
+    db.refresh(e)
+    return expense_to_dict(e)
+
+
+def delete_expense(db: Session, expense_id: int) -> bool:
+    e = db.get(BackofficeExpense, expense_id)
+    if not e:
+        return False
+    db.delete(e)
+    db.commit()
+    return True
+
+
+def _month_range(first: str, last: str) -> list[str]:
+    y, m = map(int, first.split("-"))
+    out = []
+    while f"{y:04d}-{m:02d}" <= last:
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def finance(db: Session, month: str | None = None) -> dict:
+    """One month's revenue, booking profit, expenses and net profit, plus a row per month.
+
+    The month table has every month with a booking or an expense (fixed costs
+    show in months with no bookings too), newest first.
+    """
+    month = month or _this_month()
+    bookings = _all_bookings(db)
+    expenses = db.query(BackofficeExpense).order_by(BackofficeExpense.kind, BackofficeExpense.name).all()
+
+    by_month: dict[str, list[dict]] = {}
+    for b in bookings:
+        if b["event_date"]:
+            by_month.setdefault(b["event_date"][:7], []).append(b)
+
+    # Months with bookings, plus every month a fixed expense covers (up to the later of
+    # this month and the last booked month), so rent shows in months with no bookings.
+    last = max(list(by_month) + [month, _this_month()])
+    wanted = set(by_month) | {month, _this_month()}
+    for e in expenses:
+        if e.kind == ONE_OFF:
+            wanted.add(e.start_month)
+        elif e.start_month <= last:
+            wanted.update(_month_range(e.start_month, min(e.end_month or last, last)))
+    months = sorted(wanted)
+
+    def row(m: str) -> dict:
+        t = _totals(by_month.get(m, []))
+        fixed = round(sum(e.amount for e in expenses if e.kind == FIXED and _applies(e, m)), 2)
+        other = round(sum(e.amount for e in expenses if e.kind == ONE_OFF and _applies(e, m)), 2)
+        net = round(t["profit"] - fixed - other, 2)
+        return {
+            "month": m,
+            "bookings": t["bookings"],
+            "amount": t["amount"],
+            "profit": t["profit"],
+            "fixed_expenses": fixed,
+            "other_expenses": other,
+            "expenses": round(fixed + other, 2),
+            "net_profit": net,
+            "net_percent": profit_percent(net, t["amount"]),
+        }
+
+    rows = [row(m) for m in reversed(months)]
+    keys = ("bookings", "amount", "profit", "fixed_expenses", "other_expenses", "expenses", "net_profit")
+    overall = {k: round(sum(r[k] for r in rows), 2) for k in keys}
+    overall["net_percent"] = profit_percent(overall["net_profit"], overall["amount"])
+
+    return {
+        "month": month,
+        "summary": next(r for r in rows if r["month"] == month),
+        "expenses": [expense_to_dict(e) for e in expenses if _applies(e, month)],
+        "months": rows,
+        "overall": overall,
     }

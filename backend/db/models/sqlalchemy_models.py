@@ -125,3 +125,21 @@ class BackofficeLineOverride(Base):
     charged = Column(Float, nullable=False)
     listed = Column(Float, nullable=True)  # original price before the discount
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+class BackofficeExpense(Base):
+    """Running cost entered in the backoffice (rent, salaries, electricity...).
+
+    kind "fixed": counted every month from start_month, through end_month when set
+    (NULL = ongoing). kind "one_off": counted only in start_month.
+    Months are "YYYY-MM" strings.
+    """
+    __tablename__ = "backoffice_expenses"
+
+    expense_id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    amount = Column(Float, nullable=False)
+    kind = Column(String, nullable=False)
+    start_month = Column(String, nullable=False)
+    end_month = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
